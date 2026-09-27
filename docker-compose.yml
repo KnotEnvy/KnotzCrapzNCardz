@@ -6,8 +6,8 @@
 #   docker compose down              stop them
 #
 # Craps answers on http://localhost:8080, Dragon's Shrine on
-# http://localhost:8081, Blackjack on http://localhost:8082 and Three Card
-# Poker on http://localhost:8083.
+# http://localhost:8081, Blackjack on http://localhost:8082, Three Card
+# Poker on http://localhost:8083 and Roulette on http://localhost:8084.
 #
 # ---------------------------------------------------------------------------
 # Why this file is nothing but a list
@@ -26,7 +26,7 @@
 # an included file resolve against that file's own directory, so each build
 # context stays `.` and keeps working from either end.
 #
-# The other half of the fix is `name`, below, which is repeated in all four
+# The other half of the fix is `name`, below, which is repeated in all five
 # game files. A compose project is named for the directory it was started from
 # unless it says otherwise, so starting a game from its own folder used to
 # build a *second* project that wanted the same container name as this one —
@@ -44,5 +44,6 @@ include:
   - path: TableGames/craps/docker-compose.yml
   - path: TableGames/blackjack/docker-compose.yml
   - path: TableGames/three-card-poker/docker-compose.yml
+  - path: TableGames/roulette/docker-compose.yml
   # Slots
   - path: SlotsGames/DragonsShrine/docker-compose.yml

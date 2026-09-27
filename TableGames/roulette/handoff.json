@@ -1,0 +1,185 @@
+{
+  "project": "Knotz Roulette",
+  "path": "TableGames/roulette",
+  "oneLine": "A Vegas-classic roulette table for up to five players at one screen: double, single and triple zero wheels on six real tables (the Strip's 00 and 000, Atlantic City surrender, single zero plain, with la partage and with en prison), every bet a dealer books placed where the regulation puts it, the racetrack's call bets, and a 3D wheel whose ball is a genuine simulation that lands in the pocket the RNG drew — with every bet priced exactly.",
+  "handoffDate": "2026-09-27",
+  "status": "Feature complete and verified. 325 unit tests and 13 statistical tests pass (a million spins on the double zero and hundreds of thousands on every other table, plus thousands of simulated balls per wheel), typecheck and lint are clean, and the static export builds and runs in a browser with no console errors. Built by a small team of agents on a contract written first (types, wheel orders, the bet catalogue), integrated by hand, then taken through three rounds of critics — rules and money, a browser play-test, robustness, graphics against the craps table, regressions and release readiness — with every finding fixed and verified in the browser. The Docker image was not built in this session because Docker Desktop was not running; the Docker, compose and nginx files are the three-card-poker table's with the port and names changed.",
+  "whatWasBuilt": {
+    "summary": "Engine first, against a contract: pockets, the three regulator-sourced wheel orders and a catalogue that writes out every bet each layout books. Then the ball, as three phases of plain TypeScript with the outcome folded into the dealer's push; then the 3D wheel built from the physics' own geometry; the felt and its hit-testing; the chrome copied from three-card-poker; and finally the store, the surface, the effects, the controls, the dialogs and the stats rail.",
+    "engine": [
+      "types.ts — pockets (37 is 00, 38 is 000), bets and ids, call bets, rules, seats, stakes, phases, spins, settlements. Money is integer cents everywhere.",
+      "wheel.ts — the three clockwise orders, quoted from N.J.A.C. 13:69E-1.7; colours; labels; neighbours.",
+      "bets.ts — the catalogue: every straight, split, street, trio, corner, first four, five-number, top line, six line and outside box on each layout, and the call bets expanded into the placements a croupier would make.",
+      "rules.ts — six presets, per-kind maxima scaling with the numbers covered, validation, the shorthand on the rail.",
+      "table.ts — the state machine: place, take back, remove, clear, rebet (a level, not a helping), double, launch (exactly two RNG draws: the pocket, then a physics seed), close, settle, next round, abandon, seats and rules. Every move returns a new table or a refusal with a sentence in it.",
+      "resolve.ts — settlement, the only thing that pays: WIN, LOSE, HALF (la partage, surrender), PRISON, FREED (no winnings), CONFISCATED; the settled guard; the dealer's order; exact expected loss per stake.",
+      "analysis.ts — every figure as an exact fraction: bet edges on every wheel and zero rule, en prison per bet and per unit wagered, a layout's cost, call bets."
+    ],
+    "wheel": [
+      "lib/wheel/geometry.ts — a 32-inch wheel's dimensions and surface profiles, shared by the physics and the renderer so the ball sits on the surfaces the physics used.",
+      "lib/wheel/simulate.ts — the ball: the track (drag and friction until the critical speed, Small & Tse 2012), the apron and eight diamonds, the frets in the rotor's frame; the relabel; events for sound; the no-more-bets moment.",
+      "lib/wheel/rotor.ts — the rotor's law, continuous for every t including the idle drift between spins, and the solved dealer's push.",
+      "components/wheel — the 3D wheel (three.js via react-three-fiber, drei for the environment light): a lathed mahogany bowl, faceted diamonds, frets, a numbered ring drawn to a canvas texture, a chrome turret, an ivory ball; played back from the precomputed flight on performance.now(); a close-up at no more bets; loaded with next/dynamic, ssr off, and memoised."
+    ],
+    "ui": [
+      "One SVG for the furniture (Bed), the print (Felt, Racetrack, Marquee) and the light; chips, the dolly and money in flight as HTML in the same felt units; the wheel in its own canvas in a printed well. Two geometries, FULL and COMPACT, chosen by the felt's own shape and reported up to the page so the header and the control bar carry what COMPACT leaves off the cloth.",
+      "Every seat bets with its own wheel-chip colour; several seats on one position form one segmented stack. En prison stakes are their own stack with a P tag.",
+      "The settlement is dealt in the regulation's order as beats (lib/choreography.ts): result, dolly, outside losers swept, inside losers swept, outside winners paid, inside winners paid, dolly lifted. Losers are raked to the dealer's tray; payouts are tossed to the seat plates; outside boxes flash in their printed shape; a straight-up hit bursts at the dolly, loudly with a wash when a seat nets 100 times the minimum; the dealer's wave crosses the layout at no more bets.",
+      "Keyboard play: Space, 1-6, U/X/R/D, [ ], B , ?; and the layout itself — a focusable grid cursor (arrows, Enter straight up, Shift+arrow split, Delete) and a Tab stop per outside box.",
+      "Three dialogs (house rules with every preset priced, bets and payouts including the racetrack, help) and a stats rail (each seat's net beside the edge's share, the wheel's hot numbers and sleepers labelled honestly, the table's limits)."
+    ],
+    "criticRounds": {
+      "round1": "Rules and money (engine found correct; six integration defects, the worst being that a reload during the ball's flight voided a losing spin — now the spin is finished on its drawn pocket), a browser play-test (the table jumped under the pointer at every phase change and cost a late bet; no way to remove a bet on touch; phone layout waste), robustness (the page and felt disagreed about the geometry; a saved mute ignored; every pointer move re-rendered the 3D scene).",
+      "round2": "Regressions (a geometry/control-bar feedback loop that could flip the layout every frame on a 1366x768 laptop; wrong numbers in the phone header during settlement; an Android long-press removing twice), a second play-test (no keyboard betting at all; the control bar clipping; the racetrack sheet covering the spin), and graphics against craps (no money crossing the felt, no straight-up burst, no box flashes, no chip drop, no dealer's wave).",
+      "round3": "Regressions (four effects popping back after they finished, because the table keeps its effect layers mounted until the dolly lifts), a final play-test (Spin clipped at 1024 and 844 wide; a racetrack highlight stuck after the sheet closed), and release readiness (this punch list)."
+    }
+  },
+  "stack": {
+    "framework": "Next.js 16.3.2 (App Router, Turbopack), React 19.2, static export",
+    "language": "TypeScript 5, strict",
+    "state": "zustand 5 + persist",
+    "3d": "three 0.185, @react-three/fiber 9, @react-three/drei 10 (Environment, Lightformer, PerspectiveCamera). No physics engine: the ball is plain TypeScript.",
+    "styling": "Tailwind CSS 4; the felt's and the effects' CSS in src/styles/felt.css and fx.css. No animation library.",
+    "test": "vitest 4, two configs",
+    "fonts": "next/font/google — Oswald (felt lettering) + Inter (UI)"
+  },
+  "commands": {
+    "dev": "pnpm run dev (the repository root's .claude/launch.json runs it on 3004)",
+    "build": "pnpm run build",
+    "test": "pnpm test — 325 tests in 12 files.",
+    "testStats": "pnpm run test:stats — 13 tests, about eight minutes: a million spins through the real engine, and thousands of simulated balls per wheel.",
+    "typecheck": "pnpm run typecheck — run `pnpm run build` once first on a fresh clone (or after deleting .next); LayoutProps is generated into .next/types.",
+    "lint": "pnpm run lint — zero errors and zero warnings; keep it that way.",
+    "icons": "node tools/icons.mjs public/icons src/app — regenerates the app icons and the favicon from analytic shapes.",
+    "dockerUp": "docker compose up -d --build  →  http://localhost:8084",
+    "note": "All commands run from TableGames/roulette."
+  },
+  "architecture": {
+    "principle": "The engine is pure. src/lib/engine and src/lib/wheel contain no React, no I/O and no clock; only launch takes an Rng, and the physics runs on its own PRNG from the seed the engine drew. Every action returns a new table or a refusal.",
+    "storeIsAMetronome": "src/lib/store/useGame.ts owns the pacing of a spin and nothing else. It launches, simulates the flight, schedules the sounds from the flight's own events, closes the layout at the flight's no-more-bets moment, settles when the ball rests, and then walks the settlement through lib/choreography's beats. The felt reads the beat; it keeps no clocks of its own.",
+    "theRelabel": "The pocket is drawn first. The ball is simulated once from the physics seed; before it reaches the rotor it touches only the fixed bowl, and after it the rotor is a ring of identical frets, so turning the rotor by whole pockets changes no bounce and only the painted number. The dealer's push is solved so a smoothly slowing rotor arrives at the angle and speed the physics assumed at the moment of contact, which is how the result is the RNG's without the visible rotor ever jumping.",
+    "theResultNeverShowsEarly": "The store holds the pocket from the release, because the physics needs it. Nothing renders it until `showing` exists, which the store creates only when the ball rests: the result plate, the dolly, the marked cell, the header strip, the reader board, the announcer and the rail all read it from there, and the board and the money lag to their own beats.",
+    "shownMoney": "Until the inside winners are paid, the plates, the header, the seat pills and the rail show the snapshot of the table the ball rested on (with live rebuys added), so no figure on screen gives away the result before the dealer does.",
+    "effectsAreDerived": "Every effect (Fx.tsx) is a function of the settlement and the beat reached, keyed on the spin. Unlike three-card-poker, the layers stay mounted until the dolly lifts, so every keyframe fills `both` or rests at opacity 0."
+  },
+  "keyDecisions": [
+    "Pockets are integers: 37 is 00 and 38 is 000. One place (pocketLabel) turns them into text.",
+    "The catalogue is written out, not inferred. A bet not in bets.ts cannot be placed, and the felt's hit zones, the engine's payouts and the analysis all read the same list.",
+    "Winning bets stay up, as at every Vegas table; only the winnings go to the rack. Same bets is a level, not a helping: it tops each bet back up to what it was at no more bets.",
+    "Bets stay open while the ball circles, until the flight's no-more-bets moment, about two laps before it leaves the track (rules.lateBets; a table can close at the release instead).",
+    "The table minimum applies to the sum of a seat's inside bets and to each outside bet alone, checked at the spin rather than refused at the chip, so a bet can be built up from small chips as a dealer allows.",
+    "En prison is single imprisonment, with each seat answering half back or prison. A freed stake is paid nothing and a second zero loses it (Arrêté du 14 mai 2007).",
+    "The triple-zero table offers both top lines that Strip rule sheets use: the Sands six-number line (7.69%) and MGM's five-number line (10.26%).",
+    "The French call bets are single-zero only; neighbours work on every wheel.",
+    "A reload mid-spin finishes the spin on the drawn pocket and announces the result, rather than voiding it — voiding made the reload button a way out of a ball seen settling into a losing pocket.",
+    "The control bar's height follows the viewport, never the felt's geometry: the felt picks its geometry from the height the bar leaves, so tying them together made the layout flip every frame on some laptops."
+  ],
+  "gotchas": [
+    "`pnpm run typecheck` fails with \"Cannot find name 'LayoutProps'\" until `pnpm run build` has run, and a stale .next/dev/types can reference deleted pages. Delete .next and build.",
+    "The drawn pocket sits in localStorage (`table.spin.pocket`) from the release until the ball rests, while late bets are open. Anyone with devtools can read it. It is play money; a real-money build would keep the pocket out of persisted state.",
+    "localStorage is written on every state change (three-card-poker debounces its writes).",
+    "Effect layers stay mounted until the dolly lifts: any new keyframe must fill `both` or rest at opacity 0, or it pops back after it ends.",
+    "Animations do not advance while the Browser pane is hidden, and screenshots can lag a frame. Assert effects through their data-fx hooks.",
+    "The THREE.Clock deprecation warning in the console comes from react-three-fiber, not from this code."
+  ],
+  "verification": {
+    "automated": [
+      "catalogue.test.ts pins every layout's bet counts and zero bets against the regulator research, the wheel facts (00 opposite 0, both neighbours of 0 black), and every edge.",
+      "engine.test.ts covers every bet kind on every wheel through the real actions, every zero rule, the en prison lifecycle, winners staying up, rebet and double, minimums and maxima, conservation of money over thousands of random spins at five seats, and the settle guard.",
+      "simulate.test.ts and the sim suite: the ball lands in the drawn pocket for every pocket on every wheel in both directions, the relabel leaves the flight unchanged, the rotor is continuous, the ball stays on the surfaces, and a spin is legal (four laps and more).",
+      "useGame.test.ts drives the real store with fake timers: a full spin, the dealer's beats in order, late bets accepted until no more bets and refused after, refusals as sentences, undo of a double, same bets, and a reload in flight finishing the spin once.",
+      "Fx.test.ts judges the effects against real settlements: nothing moves before the dealer reaches the layout, losers are raked outside first, payouts go to their own seat, at most six fly at once, and boxes light on their own beat."
+    ],
+    "manual": [
+      "2026-09-27: played in a browser at 1440x900, 1366x768, 1024x768 and 844x390 across three critic rounds, over forty spins, with money checked after every one (bankroll + on the layout − bought in = the recorded net).",
+      "En prison played until a zero landed: prison and half-back seats each settled correctly, and the prisoners were freed without winnings the next spin.",
+      "Three seats on one number (one segmented stack), keyboard-only rounds, a reload during the flight, and both loud straight-up bursts observed live.",
+      "The static export (`out/`) was served and loaded with the 3D wheel rendering and no console errors."
+    ],
+    "notVerified": [
+      "The Docker image: Docker Desktop was not running in this session. The files are three-card-poker's with the port and names changed.",
+      "Sound has not been listened to; the mixer's levels were set by analogy and measured offline.",
+      "prefers-reduced-motion has been written for and reviewed in the code, not exercised in a real browser.",
+      "Touch on a real phone, and the PWA install on an actual iPhone.",
+      "Screen readers: the controls carry roles and labels and the result is announced, but nothing has been driven with VoiceOver or NVDA."
+    ],
+    "lastRun": {
+      "when": "2026-09-27",
+      "note": "What pnpm run test:stats printed against the exact figures, kept so a future change is compared against real numbers rather than against the tolerances that admit them.",
+      "format": "[measured %, exact %, band]; 3 sigma for edges, 4 sigma for frequencies",
+      "everyPocketDoubleZero": "chi-square 36.6 on 37 df, below 82.0 (4 sigma)",
+      "straightUp": [5.219, 5.263, 1.729],
+      "fiveNumber": [7.804, 7.895, 0.71],
+      "red": [5.004, 5.263, 0.3],
+      "secondDozen": [5.306, 5.263, 0.418],
+      "sandsTopLine": [7.348, 7.692, 1.188],
+      "tripleZeroGreen": [7.544, 7.692, 1.753],
+      "mgmFiveNumber": [10.376, 10.256, 1.569],
+      "surrenderRed": [3.016, 2.632, 0.536],
+      "singleZeroRed": [2.909, 2.703, 0.547],
+      "laPartageRed": [1.363, 1.351, 0.542],
+      "enPrisonPerBet": [1.286, 1.388, 0.551],
+      "enPrisonPerUnitWagered": [1.253, 1.351, 0.537],
+      "enPrisonHalfBack": [1.23, 1.351, 0.542],
+      "luckDoubleZero": [0.082, 0, 0.474],
+      "ball": "per wheel, thousands of seeds: 8.3 laps on the track (min 7.25), no more bets 1.93 laps before it leaves the track, 9.9 s release to rest, 11.3 s from Spin, 5 fret hits, about 7 pockets of scatter, 1.5-2.6 ms per spin"
+    }
+  },
+  "openItems": [
+    "Build and run the Docker image, and check the five endpoints DEPLOY.md lists.",
+    "No autoplay and no betting-system bot. The engine's actions are pure, so a bot that moves money only through them (as three-card-poker's and craps' do) is straightforward; a systems lab could price Martingale and bold play exactly.",
+    "Finales en plein are in the engine (bets.ts) but not on the racetrack's interface.",
+    "The pocket in localStorage during late betting (see gotchas).",
+    "No service worker, so the installed app needs the network to load.",
+    "The 3D wheel has no emissive bump on the winning pocket's segment, which the art direction asked for; the dolly and the lit cell carry the result.",
+    "The reader board is mostly empty black glass early in a session; faint lane guides would make it read as a powered sign.",
+    "At 1920 wide the control bar's chips and the header type look small against the table.",
+    "nginx.conf binds `listen [::]:80` unconditionally, like every other table here; fix it across all five at once if it ever matters."
+  ],
+  "sources": {
+    "wheelOrders": "N.J.A.C. 13:69E-1.7(b); 58 Pa. Code §617a.1. Triple zero: the Wizard of Odds number-sequence page, corroborated by a Singapore GRA triple-zero rule sheet's neighbour examples.",
+    "betsAndProcedure": "N.J.A.C. 13:69F-5.1 to 5.4 (placement, payouts, rotation of wheel and ball, irregularities); 58 Pa. Code Chapter 617a; Nevada Gaming Control Board rules of play (Roulette, MGM Roulette, the Cosmopolitan, Huxley Triple Zero).",
+    "tripleZero": "GRA Singapore, Sands Roulette Version 2 (Marina Bay Sands): the logo box beyond 0 and 00, the six-number top line at 5 to 1, the green box at 11 to 1.",
+    "zeroRules": "Arrêté du 14 mai 2007, articles 51-53 (la partage, en prison, release without winnings); N.J.A.C. 13:69F-5.2(b) (surrender).",
+    "callBets": "GRA Singapore, Roulette With Racetrack (MBS) Version 3, appendices D-H; Spielbanken Bayern rule card.",
+    "physics": "M. Small and C. K. Tse, Predicting the outcome of roulette, Chaos 22 (2012) — the critical speed at which the ball leaves the track.",
+    "publishedEdges": "Wizard of Odds — used as the cross-check the arithmetic is held against, never as the source of a printed figure."
+  },
+  "repoNotes": {
+    "ports": "craps 8080, Dragon's Shrine 8081, blackjack 8082, three card poker 8083, roulette 8084 — so all five run at once from the root compose file. Dev servers: 3000-3004.",
+    "compose": "The root docker-compose.yml includes this game's compose file; every file pins name: knotzcrapzncardz.",
+    "towardOneCasino": "The chrome (pit greys, brass, primitives, the modal, the keyboard guard, the audio mixer's core) is three-card-poker's, copied. The felt, engine, wheel and store are self-contained."
+  },
+  "pickUpHere": {
+    "thenRead": [
+      "src/lib/engine/bets.ts — the catalogue; everything else reads it.",
+      "src/lib/wheel/simulate.ts and rotor.ts — the ball and the relabel.",
+      "src/lib/store/useGame.ts — the spin driver and the settlement's beats.",
+      "src/components/table/Surface.tsx — the rule that the result never shows early, and the dealer's order on the felt."
+    ],
+    "safestPlacesToStart": [
+      "A preset: rules.ts only.",
+      "Effects: Fx.tsx decides, fx.css animates; the beats are choreography.ts.",
+      "The wheel's look: components/wheel/textures.ts and WheelStage.tsx, which read the physics' geometry and cannot change where the ball lands."
+    ],
+    "riskiestPlacesToChange": [
+      "bets.ts zero bets — they are the regulation's, and the felt's hit zones depend on them.",
+      "resolve.ts — the zero rules and the en prison lifecycle.",
+      "simulate.ts's geometry or the relabel — a renderer that disagrees with the physics leaves the ball floating or in the wrong pocket. The tests will say so.",
+      "The persist merge in useGame.ts — it is what finishes a spin across a reload."
+    ]
+  },
+  "deployment": {
+    "model": "Static. next build runs with output: 'export' and writes out/. No Node runs in production.",
+    "image": "Two-stage Dockerfile: node:24-alpine builds, nginx:1.29-alpine serves. Runs read_only with tmpfs for nginx's scratch directories, under no-new-privileges.",
+    "run": "docker compose up -d --build  →  http://localhost:8084",
+    "measured": "Served folder 2.6 MB; its JavaScript 1.77 MB, 511 KB gzipped (three.js is most of it, loaded on demand after the table paints).",
+    "buildNeedsNetwork": "next/font/google fetches Inter and Oswald during the build.",
+    "docs": "DEPLOY.md"
+  },
+  "pwa": {
+    "what": "public/manifest.webmanifest plus icons in public/icons generated by tools/icons.mjs. Installs as 'Roulette'.",
+    "orientation": "Landscape. Portrait on a phone shows a 'turn your phone sideways' overlay.",
+    "notDone": "No service worker."
+  }
+}

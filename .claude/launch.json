@@ -24,6 +24,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "TableGames/three-card-poker", "run", "dev", "--", "--port", "3003"],
       "port": 3003
+    },
+    {
+      "name": "roulette",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "TableGames/roulette", "run", "dev", "--", "--port", "3004"],
+      "port": 3004
     }
   ]
 }

@@ -1,0 +1,406 @@
+/* ------------------------------------------------------------------ *
+ * The felt
+ *
+ * Everything the table's own drawing needs from CSS: the lettering printed on
+ * the cloth, the light that answers a pointer, the lamp's sway, the reader
+ * board's steel, glass and LEDs, and the rack chip's shadow. The palette is
+ * `globals.css`'s; what the table does when a spin settles is `fx.css`.
+ *
+ * Two conventions from three-card-poker's "table reacting" block hold here
+ * too: animations fill `backwards`, so one waiting on a delay holds its first
+ * frame; and they move with the independent `translate` and `scale`
+ * properties rather than `transform`, so an element can be centred and
+ * animated at once.
+ * ------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------ *
+ * Lettering on the cloth
+ *
+ * Screen-printed, so heavy, wide and a little worn. `.felt-text` sets
+ * text-anchor in CSS, and a CSS declaration beats the presentation attribute,
+ * so a caption that must hang off an edge says so with `--start` / `--end`
+ * rather than `textAnchor` — the craps table found that out the hard way.
+ * ------------------------------------------------------------------ */
+
+.felt-text {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  fill: var(--color-felt-line);
+  paint-order: stroke fill;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  user-select: none;
+}
+
+.felt-text--gold {
+  fill: var(--color-print-gold);
+}
+
+.felt-text--red {
+  fill: var(--color-print-red);
+}
+
+.felt-text--muted {
+  fill: color-mix(in srgb, var(--color-felt-line) 55%, transparent);
+  letter-spacing: 0.12em;
+}
+
+.felt-text--start {
+  text-anchor: start;
+}
+
+.felt-text--end {
+  text-anchor: end;
+}
+
+/*
+ * The digits in the eggs: the largest print on the table and the thing a
+ * player actually aims at. Cream on red is 5.2 : 1 and on black 16.3 : 1; the
+ * dark keyline is painted under the fill, which reads as ink pressed into the
+ * nap rather than as an outlined letter.
+ */
+.felt-num {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  fill: var(--print-cream);
+  stroke: rgb(0 0 0 / 0.35);
+  stroke-width: 1.2px;
+  paint-order: stroke fill;
+  text-anchor: middle;
+  dominant-baseline: central;
+  font-variant-numeric: lining-nums;
+  user-select: none;
+}
+
+/* The greens' digits sit on the green itself (4.4 : 1), so their keyline is a shade firmer. */
+.felt-num--zero {
+  stroke: rgb(1 30 14 / 0.55);
+  stroke-width: 1.6px;
+}
+
+/* ------------------------------------------------------------------ *
+ * Light that answers the pointer
+ *
+ * Every cell, box, track cell and sector carries one `.felt-lit` group that
+ * is always there; the pointer only changes which of them are on. So the
+ * light arrives and leaves over 110 ms — the craps table's hover timing —
+ * instead of blinking. Warm gold, not win-green: green light on a green cloth
+ * disappears.
+ * ------------------------------------------------------------------ */
+
+.felt-lit {
+  opacity: 0;
+  transition: opacity 110ms ease;
+}
+
+.felt-lit--on {
+  opacity: 1;
+}
+
+/* An outside bet's twelve or eighteen numbers: the wash alone, at half. */
+.felt-lit--faint {
+  opacity: 0.5;
+}
+
+.felt-lit--faint .felt-lit__edge,
+.felt-lit--faint .felt-lit__egg {
+  display: none;
+}
+
+.felt-lit__wash {
+  fill: var(--hover-light);
+  fill-opacity: 0.16;
+}
+
+.felt-lit__edge {
+  fill: none;
+  stroke: var(--hover-light);
+  stroke-opacity: 0.8;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.felt-lit__egg {
+  fill: #fff;
+  fill-opacity: 0.12;
+}
+
+/* A bet that cannot be taken: the cells go dark instead, with no gold at all. */
+.felt-lit--blocked .felt-lit__wash {
+  fill: #000;
+  fill-opacity: 0.22;
+}
+
+.felt-lit--blocked .felt-lit__edge,
+.felt-lit--blocked .felt-lit__egg {
+  display: none;
+}
+
+/*
+ * "No more bets": the betting area and the racetrack dimmed in their printed
+ * outlines. Faint on purpose — it fires every spin, and a layout that goes
+ * dark every spin is a layout that flashes.
+ */
+.felt-veil {
+  fill: #010a05;
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+
+.felt-veil--on {
+  opacity: 0.16;
+}
+
+/*
+ * The transparent hit layers over the layout and the track. The light is
+ * drawn in the felt's SVG; all these carry is the cursor.
+ */
+.felt-hit {
+  cursor: pointer;
+  outline: none;
+}
+
+.felt-hit--blocked {
+  cursor: not-allowed;
+}
+
+/* A hit target in an SVG (the track sheet's) shows focus as a keyline, since an outline does not follow a path. */
+path.felt-hit:focus-visible {
+  stroke: var(--color-brass-300);
+  stroke-width: 2;
+}
+
+/*
+ * A spot-shaped HTML button over the print — the outside boxes' keyboard
+ * targets — answering the pointer with a soft glow rather than an outline:
+ * light has no shape to get wrong, and a rectangle drawn round a lozenge looks
+ * like a mistake. Three-card-poker's rule, carried over.
+ */
+.spot-hit::before {
+  content: '';
+  position: absolute;
+  inset: -12%;
+  border-radius: 9999px;
+  background: radial-gradient(closest-side, rgb(255 233 163 / 0.3), rgb(255 233 163 / 0.1) 55%, transparent);
+  opacity: 0;
+  transition: opacity 140ms ease-out;
+  pointer-events: none;
+}
+
+.spot-hit:hover::before,
+.spot-hit:focus-visible::before {
+  opacity: 1;
+}
+
+.spot-hit:active::before {
+  opacity: 1;
+  background: radial-gradient(closest-side, rgb(255 241 194 / 0.45), rgb(255 233 163 / 0.16) 55%, transparent);
+}
+
+/* ------------------------------------------------------------------ *
+ * The lamp
+ *
+ * A few units of drift and a few percent of opacity over nineteen seconds:
+ * not consciously visible, and the difference between a table and a paused
+ * screenshot of one. `transform-box: view-box` makes a pixel translate on an
+ * SVG group mean user units rather than a share of the group's own box.
+ * ------------------------------------------------------------------ */
+
+@keyframes lamp-sway {
+  0%,
+  100% {
+    transform: translateX(-9px);
+    opacity: 0.86;
+  }
+  50% {
+    transform: translateX(9px);
+    opacity: 1;
+  }
+}
+
+.lamp-sway {
+  transform-box: view-box;
+  transform-origin: 0 0;
+  animation: lamp-sway 19s ease-in-out infinite;
+}
+
+/* ------------------------------------------------------------------ *
+ * The rack chip's shadow
+ *
+ * The chip is SVG, drawn in `Chip.tsx`; the shadow it throws belongs to the
+ * page. The selected one gets a brass halo on top of it.
+ * ------------------------------------------------------------------ */
+
+.chip-face {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
+  border-radius: 9999px;
+}
+
+.chip-face--on {
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 4px rgba(240, 212, 132, 0.45));
+}
+
+/* ------------------------------------------------------------------ *
+ * The reader board
+ * ------------------------------------------------------------------ */
+
+/* Brushed steel: a bright band, a dark one, a second highlight — a cylinder of light round a flat frame. */
+.marquee-frame {
+  border-radius: 8px;
+  background: linear-gradient(100deg, #a9b1bb 0%, #6b737d 30%, #3b4148 55%, #8a929c 80%, #4a5058 100%);
+  box-shadow:
+    0 10px 18px rgba(1, 10, 5, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.5);
+}
+
+.marquee-steel-pole {
+  background: linear-gradient(90deg, #3b4148 0%, #a9b1bb 38%, #6b737d 62%, #2a2e34 100%);
+  box-shadow: 2px 0 4px rgba(1, 10, 5, 0.5);
+}
+
+/* The glass: near-black, a touch lighter at the top, with a sheen across its
+   upper corner that says it is glass and not a painted panel. The sheen fades
+   out on its own; clipping it to a box leaves a hard edge that reads as a
+   second panel. */
+.marquee-glass {
+  border-radius: 5px;
+  background:
+    linear-gradient(162deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.025) 16%, transparent 30%),
+    linear-gradient(180deg, #0b0e14 0%, var(--marquee-glass) 40%, #040507 100%);
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.8),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.6);
+}
+
+/*
+ * The board's LED matrix, laid over the lit part of the glass (not the brass
+ * plate above it): a fine grid of dark gaps between the lamps. It is what
+ * makes the numbers read as lit rather than printed, and it is too fine to
+ * see as a pattern, only as a texture in the glow.
+ */
+.marquee-led {
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(180deg, rgba(0, 0, 0, 0.26) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 3px);
+}
+
+/* The brass nameplate, engraved: dark lettering with a lit lower lip. */
+.marquee-plate {
+  background: linear-gradient(180deg, #f7e9a8 0%, #d4af37 34%, #a8871f 62%, #e0bd47 84%, #6d5615 100%);
+  color: #241610;
+  text-shadow: 0 1px 0 rgba(255, 244, 200, 0.45);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+}
+
+.marquee-num {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  translate: -50% -50%;
+  white-space: nowrap;
+}
+
+.led-red {
+  color: var(--led-red);
+  text-shadow: 0 0 6px rgba(255, 75, 58, 0.55);
+}
+
+/* Black numbers are lit white: a black LED on black glass is not a thing. */
+.led-white {
+  color: var(--led-white);
+  text-shadow: 0 0 5px rgba(238, 242, 248, 0.35);
+}
+
+.led-green {
+  color: var(--led-green);
+  text-shadow: 0 0 6px rgba(55, 224, 138, 0.55);
+}
+
+.led-amber {
+  color: var(--led-amber);
+  text-shadow: 0 0 4px rgba(255, 181, 71, 0.4);
+}
+
+/*
+ * A number arriving on the board: the history drops a row, and the newest
+ * blooms in — bigger and brighter for a moment, then settles. Once per spin,
+ * on the dolly's beat, and on a small element: a table that flashes every
+ * spin is a table nobody looks at, and this is the one flash that earns it.
+ */
+@keyframes marquee-push {
+  from {
+    translate: 0 -20px;
+  }
+  to {
+    translate: 0 0;
+  }
+}
+
+.marquee-push {
+  animation: marquee-push 300ms cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+
+@keyframes marquee-new {
+  0% {
+    opacity: 0;
+    scale: 1.3;
+    filter: brightness(1.8);
+  }
+  30% {
+    opacity: 1;
+    scale: 1;
+  }
+  100% {
+    opacity: 1;
+    scale: 1;
+    filter: brightness(1);
+  }
+}
+
+.marquee-new {
+  animation: marquee-new 800ms ease-out backwards;
+}
+
+/* The header strip's newest egg: a fade, no slide — the strip is too small to move. */
+@keyframes marquee-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.marquee-fade {
+  animation: marquee-fade 300ms ease-out backwards;
+}
+
+/* ------------------------------------------------------------------ *
+ * Reduced motion
+ *
+ * The table's three-way split, for the felt's share of it. Stop what only
+ * decorates something already there (the lamp, the board's push); keep what
+ * carries information as light, by opacity alone (a number arriving on the
+ * board). Hover light simply appears.
+ * ------------------------------------------------------------------ */
+
+@media (prefers-reduced-motion: reduce) {
+  .lamp-sway,
+  .marquee-push {
+    animation: none !important;
+  }
+
+  .marquee-new {
+    animation-name: marquee-fade !important;
+  }
+
+  .felt-lit,
+  .spot-hit::before {
+    transition: none !important;
+  }
+}

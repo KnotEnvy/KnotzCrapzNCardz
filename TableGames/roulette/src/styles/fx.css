@@ -1,0 +1,539 @@
+/* ------------------------------------------------------------------ *
+ * The table reacting
+ *
+ * What the table does when a spin settles, as CSS keyframes and nothing else.
+ * The store walks the settlement through its beats (`lib/choreography`) and
+ * the surface mounts a layer when its beat arrives, keyed on the spin, so each
+ * effect plays once and ends where it should.
+ *
+ * Three-card-poker's conventions hold: animations fill `backwards` (or
+ * `both`), so one waiting on its delay holds its first frame; delays arrive as
+ * `--fx-delay`, a custom property, so they inherit; movement uses the
+ * independent `translate` and `scale` properties so an element can be centred
+ * and animated at once.
+ * ------------------------------------------------------------------ */
+
+/* The close-up's scrim: the layout dims while the wheel is up. */
+.fx-scrim {
+  background: rgba(1, 8, 4, 0.55);
+  opacity: 0;
+  transition: opacity 320ms ease;
+  z-index: 35;
+}
+.fx-scrim--on {
+  opacity: 1;
+}
+
+/* "No more bets": the dealer's call, a pill over the head of the layout. */
+.fx-banner {
+  animation: fx-banner 1800ms ease-out both;
+}
+@keyframes fx-banner {
+  0% {
+    opacity: 0;
+    translate: -50% 6px;
+    scale: 0.96;
+  }
+  12% {
+    opacity: 1;
+    translate: -50% 0;
+    scale: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.85;
+    translate: -50% 0;
+  }
+}
+
+/* The result plate over the close-up. */
+.fx-result {
+  animation: fx-result 260ms cubic-bezier(0.22, 0.9, 0.3, 1) both;
+}
+@keyframes fx-result {
+  from {
+    opacity: 0;
+    scale: 0.92;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+/* The winning cell, lit gold under the dolly — gold, not win-green, because
+   green light on green cloth disappears and the number is nobody's win. */
+.fx-hit-cell {
+  animation: fx-hit-cell 900ms ease-out both;
+}
+@keyframes fx-hit-cell {
+  0% {
+    opacity: 0;
+  }
+  14% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.82;
+  }
+}
+
+/* The dolly: dropped onto the number, and two brass rings off its base. */
+.fx-dolly-drop {
+  animation: fx-dolly-drop 320ms cubic-bezier(0.3, 1.25, 0.5, 1) both;
+}
+@keyframes fx-dolly-drop {
+  0% {
+    translate: 0 -40px;
+    scale: 1.18;
+    opacity: 0;
+  }
+  55% {
+    opacity: 1;
+  }
+  72% {
+    translate: 0 2px;
+    scale: 0.97;
+  }
+  100% {
+    translate: 0 0;
+    scale: 1;
+  }
+}
+.fx-dolly-lift {
+  animation: fx-dolly-lift 220ms ease-in forwards;
+}
+@keyframes fx-dolly-lift {
+  to {
+    translate: 0 -14px;
+    opacity: 0;
+  }
+}
+.fx-dolly-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  border: 3px solid var(--color-brass-300);
+  translate: -50% -50%;
+  opacity: 0;
+  animation: fx-dolly-ring 700ms ease-out 120ms backwards;
+}
+.fx-dolly-ring--late {
+  border-width: 2px;
+  animation-duration: 950ms;
+  animation-delay: 220ms;
+}
+@keyframes fx-dolly-ring {
+  from {
+    opacity: 0.85;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    scale: 3.2;
+  }
+}
+
+/* Losers leave toward the head of the table, where the dealer's tray is. */
+.fx-swept {
+  animation: fx-swept 200ms ease-in var(--fx-delay, 0ms) forwards;
+}
+@keyframes fx-swept {
+  to {
+    translate: -14px -6px;
+    scale: 0.82;
+    opacity: 0;
+  }
+}
+
+/* Winners stay up, with a glow ring under the stack while they are paid. */
+.fx-win-ring {
+  box-shadow:
+    0 0 0 2.5px var(--color-win),
+    0 0 18px 4px color-mix(in srgb, var(--color-win) 55%, transparent);
+  animation: fx-win-ring 1150ms ease-out var(--fx-delay, 0ms) both;
+  z-index: 2;
+}
+@keyframes fx-win-ring {
+  0% {
+    opacity: 0;
+    scale: 0.6;
+  }
+  18% {
+    opacity: 1;
+    scale: 1.08;
+  }
+  60% {
+    opacity: 0.9;
+    scale: 1;
+  }
+  100% {
+    opacity: 0;
+    scale: 1.1;
+  }
+}
+
+/* A payout figure rising off the stack. */
+.fx-figure {
+  translate: -50% 0;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+  animation: fx-figure 2400ms ease-out var(--fx-delay, 0ms) both;
+  z-index: 26;
+}
+@keyframes fx-figure {
+  0% {
+    opacity: 0;
+    translate: -50% 8px;
+  }
+  12% {
+    opacity: 1;
+    translate: -50% 0;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: -50% -22px;
+  }
+}
+
+/* A stake held en prison: a thin brass ring, static. */
+.fx-prison {
+  filter: drop-shadow(0 0 0 var(--color-brass-400)) drop-shadow(0 0 3px var(--color-brass-400));
+}
+
+/*
+ * Reduced motion, three ways. What decorates stops; what *is* travel goes;
+ * light that carries information stays, as opacity alone.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .fx-dolly-drop,
+  .fx-banner,
+  .fx-result,
+  .fx-figure {
+    animation-name: fx-fade;
+    animation-duration: 180ms;
+  }
+  .fx-dolly-ring,
+  .fx-win-ring {
+    animation: none;
+    opacity: 0;
+  }
+  .fx-swept {
+    animation-duration: 1ms;
+  }
+  .fx-scrim {
+    transition: none;
+  }
+}
+@keyframes fx-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Money crossing the felt, boxes answering, and the moment worth a burst.
+ * Three-card-poker's recipes (craps' before it), unchanged in feel.
+ *
+ * One difference that matters: three-card-poker unmounts these layers when
+ * they are done, and this table keeps them mounted until the dolly lifts. So
+ * every one of them fills `both` (or rests at opacity 0): an animation that
+ * ends at opacity 0 and then falls back to an opaque resting style pops back
+ * onto the cloth for the rest of the settlement.
+ * ------------------------------------------------------------------ */
+
+/* A chip put down drops in from above its spot and lands a little hard. */
+@keyframes chip-drop {
+  0% {
+    translate: 0 -14px;
+    scale: 1.12;
+    opacity: 0;
+  }
+  55% {
+    opacity: 1;
+  }
+  78% {
+    translate: 0 1px;
+    scale: 0.98;
+  }
+  100% {
+    translate: 0 0;
+    scale: 1;
+    opacity: 1;
+  }
+}
+.chip-drop {
+  animation: chip-drop 190ms cubic-bezier(0.35, 0.9, 0.4, 1) backwards;
+}
+
+/* A win is light arriving; a loss is one hard frame, then gone. */
+@keyframes fx-flash-win {
+  0% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  46% {
+    opacity: 0.82;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.fx-flash-win {
+  animation: fx-flash-win 1.15s ease-out both;
+}
+@keyframes fx-flash-lose {
+  0% {
+    opacity: 0;
+  }
+  6% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.fx-flash-lose {
+  animation: fx-flash-lose 0.52s ease-in both;
+}
+
+@keyframes fx-wash {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.fx-wash {
+  animation: fx-wash 1.25s ease-out both;
+}
+
+/* A payout arcs through the air (two elements, two eases); a loss slides flat to the tray. */
+@keyframes fx-toss {
+  0% {
+    translate: 0 0;
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  76% {
+    opacity: 1;
+  }
+  100% {
+    translate: var(--fx-dx) 0;
+    opacity: 0;
+  }
+}
+.fx-toss {
+  animation: fx-toss 900ms cubic-bezier(0.35, 0.1, 0.3, 1) var(--fx-delay, 0ms) both;
+}
+@keyframes fx-toss-lift {
+  0% {
+    translate: 0 0;
+    scale: 0.7;
+  }
+  44% {
+    translate: 0 calc(var(--fx-dy) * 0.3 - 44px);
+    scale: 1.12;
+  }
+  100% {
+    translate: 0 var(--fx-dy);
+    scale: 0.85;
+  }
+}
+.fx-toss__lift {
+  animation: fx-toss-lift 900ms cubic-bezier(0.3, 0.55, 0.35, 1) var(--fx-delay, 0ms) both;
+}
+@keyframes fx-rake {
+  0% {
+    translate: 0 0;
+    scale: 0.85;
+    opacity: 0;
+  }
+  16% {
+    opacity: 0.95;
+  }
+  100% {
+    translate: var(--fx-dx) var(--fx-dy);
+    scale: 0.55;
+    opacity: 0;
+  }
+}
+.fx-rake {
+  opacity: 0;
+  animation: fx-rake 680ms cubic-bezier(0.5, 0, 0.75, 0.4) var(--fx-delay, 0ms) backwards;
+}
+
+/* The burst: a small hot core, two rings travelling out of it, sparks when it is loud. */
+@keyframes fx-burst-core {
+  0% {
+    scale: 0.25;
+    opacity: 0;
+  }
+  20% {
+    scale: 1;
+    opacity: 0.85;
+  }
+  100% {
+    scale: 2.1;
+    opacity: 0;
+  }
+}
+.fx-burst-core {
+  border-radius: 9999px;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, #fff 0%, var(--fx-ink) 21%, transparent 56%);
+  animation: fx-burst-core 820ms ease-out backwards;
+  opacity: 0;
+}
+@keyframes fx-burst-ring {
+  0% {
+    scale: 0.3;
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.85;
+  }
+  100% {
+    scale: 3.2;
+    opacity: 0;
+  }
+}
+.fx-burst-ring {
+  border-radius: 9999px;
+  border-style: solid;
+  border-color: var(--fx-ink);
+  transform: translate(-50%, -50%);
+  animation: fx-burst-ring 950ms ease-out backwards;
+  opacity: 0;
+}
+@keyframes fx-burst-spark {
+  0% {
+    translate: 10px 0;
+    scale: 0.4 1;
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    translate: var(--fx-reach) 0;
+    scale: 0.2 1;
+    opacity: 0;
+  }
+}
+.fx-burst-spark {
+  position: absolute;
+  top: -1.4px;
+  width: 13px;
+  height: 2.8px;
+  border-radius: 2px;
+  background: var(--fx-ink);
+  animation: fx-burst-spark 720ms ease-out backwards;
+  opacity: 0;
+}
+@keyframes fx-burst-label {
+  0% {
+    opacity: 0;
+    translate: -50% 10px;
+    scale: 0.86;
+  }
+  14% {
+    opacity: 1;
+    translate: -50% 0;
+    scale: 1;
+  }
+  72% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: -50% -18px;
+  }
+}
+.fx-burst-label {
+  position: absolute;
+  left: 0;
+  top: -62px;
+  translate: -50% 0;
+  white-space: nowrap;
+  border-radius: 9999px;
+  border: 1px solid rgba(242, 193, 78, 0.5);
+  background: rgba(6, 10, 8, 0.85);
+  padding: 3px 12px;
+  font-family: var(--font-display);
+  font-size: 17px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-brass-300);
+  animation: fx-burst-label 1700ms ease-out backwards;
+  opacity: 0;
+}
+.fx-burst-label--loud {
+  border-color: rgba(255, 233, 163, 0.8);
+  color: #fff1c2;
+  box-shadow: 0 0 14px rgba(242, 193, 78, 0.45);
+}
+
+/* The dealer's hand over the layout at "no more bets": never above .14 alpha. */
+@keyframes fx-wave {
+  from {
+    translate: 0 0;
+  }
+  to {
+    translate: var(--fx-dx) 0;
+  }
+}
+.fx-wave {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 241, 194, 0.1) 42%,
+    rgba(255, 241, 194, 0.14) 50%,
+    rgba(255, 241, 194, 0.1) 58%,
+    transparent
+  );
+  animation: fx-wave 560ms cubic-bezier(0.45, 0, 0.55, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Decoration of something already there: stop it. */
+  .chip-drop {
+    animation: none;
+  }
+  /* Travel is the effect: remove it. The flashes and figures say the same in place. */
+  .fx-toss,
+  .fx-rake,
+  .fx-burst-core,
+  .fx-burst-ring,
+  .fx-burst-spark,
+  .fx-wave {
+    display: none;
+  }
+  /* The dolly's lift is travel too; it simply fades. */
+  .fx-dolly-lift {
+    animation: fx-fade 180ms ease-in reverse forwards;
+  }
+  .fx-burst-label {
+    animation-name: fx-fade;
+    animation-duration: 180ms;
+    animation-fill-mode: both;
+  }
+}

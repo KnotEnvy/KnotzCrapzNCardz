@@ -1,0 +1,49 @@
+# Knotz Roulette, packaged.
+#
+#   docker compose up -d --build     build and run
+#   docker compose logs -f           watch it
+#   docker compose down              stop it
+#
+# The game then answers on http://localhost:8084, and on http://<this
+# machine's LAN IP>:8084 from any phone or laptop on the same network.
+#
+# 8084 rather than 8080: craps takes 8080, Dragon's Shrine 8081, blackjack
+# 8082 and Three Card Poker 8083, so every table can run at once from the
+# repository root's file.
+#
+# This file is the only definition of the roulette container. The arcade's
+# compose file at the repository root `include`s it rather than repeating it,
+# so there is nothing here to keep in sync with anything there.
+
+# Named for the arcade rather than for this folder, which is what lets the two
+# ways of starting the game be the same stack: up from here joins the arcade's
+# project and updates this one service, instead of building a rival project
+# that wants a container name the arcade has already taken.
+name: knotzcrapzncardz
+
+services:
+  roulette:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: knotz-roulette:latest
+    container_name: knotz-roulette
+    restart: unless-stopped
+    ports:
+      # A high port rather than 80: on Windows, 80 is often already taken, and
+      # nothing here needs a privileged port. Change the left number freely.
+      - "8084:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    # The container serves files and holds no state, so it has no business
+    # writing to its own filesystem outside of nginx's scratch directories.
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+    security_opt:
+      - no-new-privileges:true

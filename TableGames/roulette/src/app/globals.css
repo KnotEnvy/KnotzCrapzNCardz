@@ -1,0 +1,439 @@
+@import 'tailwindcss';
+
+/* ------------------------------------------------------------------ *
+ * Palette
+ *
+ * A Strip roulette pit at night: the green cloth everyone pictures, the
+ * layout printed in gold, numbers in red and black eggs, a mahogany wheel,
+ * and brass on anything that carries a number. The chrome around the felt
+ * (pit greys, brass, the win/lose/push tones, the fonts) is the blackjack and
+ * three-card-poker rooms' exactly, so the tables read as one casino; the
+ * cloth is what tells you which room you are in.
+ *
+ * The green leans about eleven degrees yellower than the craps table's
+ * emerald on purpose. Two green rooms in one arcade have to be told apart at a
+ * glance, and a player walking from the dice to the wheel should feel the
+ * lamp change.
+ *
+ * What lives in this file is the chrome: the tokens, the page, focus, the
+ * panels' scrollbars, the chip rail, the dialogs' and toasts' entrance, the
+ * shell's media queries and the portrait hint. The felt's print, hover light
+ * and chip styles are `src/styles/felt.css`; every effect a spin plays is
+ * `src/styles/fx.css`. Both are imported after this file, by the layout.
+ *
+ * `@theme static`, where the card tables have a plain `@theme`. Tailwind 4
+ * writes a theme variable into the page only when something it scans refers
+ * to it, and on the first page this table ever rendered, ten of the palette's
+ * variables were simply absent — the print's gold and red, the cream, most of
+ * the felt, two of the mahogany shades. The felt names them in SVG attributes,
+ * a canvas texture on the wheel can only get them back through
+ * `getComputedStyle`, and a variable that exists only while some unrelated
+ * file happens to mention it is a colour that silently turns transparent when
+ * that file changes. `static` emits every one of them, always: forty-odd
+ * declarations.
+ * ------------------------------------------------------------------ */
+
+@theme static {
+  --color-pit-950: #07080a;
+  --color-pit-900: #0d0f13;
+  --color-pit-850: #13161c;
+  --color-pit-800: #1a1e26;
+  --color-pit-700: #252b36;
+  --color-pit-600: #37404f;
+  --color-pit-500: #4f5a6b;
+  --color-pit-400: #6a7588;
+  --color-pit-300: #98a3b5;
+  --color-pit-200: #c2cad6;
+  --color-pit-100: #e7eaf0;
+
+  /* The room: Vegas green, darkest at the corners the lamp does not reach. */
+  --color-felt-950: #02140a;
+  --color-felt-900: #041d0f;
+  --color-felt-800: #072a16;
+  --color-felt-700: #0b3b20;
+  --color-felt-600: #10502c;
+  /* Cream: the words on the cloth. */
+  --color-felt-line: #f3ecd8;
+
+  /* The two inks a roulette layout prints with: gold for every line and every
+     word, red for the red egg and the red diamond. */
+  --color-print-gold: #d9b85a;
+  --color-print-red: #c21f30;
+
+  --color-brass-500: #c9a227;
+  --color-brass-400: #e2bc4e;
+  --color-brass-300: #f0d484;
+  --color-brass-700: #82691a;
+
+  --color-wood-900: #21140f;
+  --color-wood-800: #301d14;
+  --color-wood-700: #46291c;
+
+  /* The wheel's wood: the bowl, the cone, and the well the felt prints for it. */
+  --color-mahogany-900: #2a0f07;
+  --color-mahogany-800: #4a1d0e;
+  --color-mahogany-700: #6e2c14;
+  --color-mahogany-500: #8a3a1c;
+
+  --color-win: #45d98a;
+  --color-lose: #f2726a;
+  --color-push: #7cc3f0;
+
+  --font-display: var(--font-oswald), 'Arial Narrow', sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+}
+
+/*
+ * Plain custom properties rather than `@theme` entries.
+ *
+ * These are never used as utilities — nobody writes `bg-cell-red` — so they
+ * have no business generating any. The cells, the wheel chips, the reader
+ * board and the chart bars read them through `var()` in inline styles and SVG
+ * fills, with the name often built at runtime from data: a pocket's colour, a
+ * seat's palette index (`var(--seat-${colour + 1})`). A built name is exactly
+ * what Tailwind's scan cannot see, which is how the blackjack table's chart
+ * cells, declared in `@theme`, all rendered with no background. Here they are
+ * ordinary custom properties and always exist.
+ */
+:root {
+  /*
+   * The number cells. Each egg has a lit and a shaded tone so the print can
+   * give it a little depth without inventing a colour. Red and black differ in
+   * lightness as well as hue (3.1 : 1), so a player who cannot tell red from
+   * green still separates them; the zero green is lighter than the cloth, so it
+   * reads as a pocket rather than a hole.
+   */
+  --cell-red: #c21f30;
+  --cell-red-hi: #de3444;
+  --cell-red-lo: #8e1322;
+  --cell-black: #111317;
+  --cell-black-hi: #2b2f37;
+  --cell-black-lo: #060708;
+  --cell-green: #10803f;
+  --cell-green-hi: #22a45a;
+  --cell-green-lo: #0a5a2c;
+  /* The digits in the eggs: 5.2 : 1 on red, 16.3 : 1 on black, 4.4 : 1 on green. */
+  --print-cream: #f6f0de;
+
+  /*
+   * The wheel chips: one colour per seat, indexed by `Seat.colour`
+   * (`--seat-1` is index 0). Chosen away from red, black, green, white and
+   * gold, so a stack never looks like the cell under it or like a value chip.
+   * Six for five seats, so a player changing colour always has one to go to.
+   */
+  --seat-1: #3ea6e8; /* azure */
+  --seat-2: #f0b429; /* amber, the craps table's seat A */
+  --seat-3: #e0719b; /* rose */
+  --seat-4: #a78bfa; /* lavender */
+  --seat-5: #f08a3c; /* tangerine */
+  --seat-6: #b8875a; /* tan, the classic brown wheel chip */
+
+  /*
+   * The reader board. A number is lit in its own colour — except black, which
+   * a real board lights white, because a black LED is not a thing.
+   */
+  --marquee-glass: #05070a;
+  --led-red: #ff4b3a;
+  --led-white: #eef2f8;
+  --led-green: #37e08a;
+  --led-amber: #ffb547; /* the limits line */
+
+  /*
+   * Light on the layout. Hover is warm gold rather than win-green, because
+   * green light on green cloth disappears; the hit light under the dolly is the
+   * same warmth pushed toward white.
+   */
+  --hover-light: #ffe9a3;
+  --hit-light: #fff1c2;
+
+  /* Value chips follow the standard casino denominations. */
+  --chip-1: #f4f4f2;
+  --chip-1-edge: #b9b9b4;
+  --chip-5: #c8102e;
+  --chip-5-edge: #7d0a1d;
+  --chip-25: #1f8a4c;
+  --chip-25-edge: #115c33;
+  --chip-100: #16181d;
+  --chip-100-edge: #000;
+  --chip-500: #6d28d9;
+  --chip-500-edge: #431a94;
+  --chip-1000: #c9a227;
+  --chip-1000-edge: #82691a;
+}
+
+html,
+body {
+  height: 100%;
+  /* On a phone `100%` resolves against a viewport that grows and shrinks as
+     the browser chrome slides away. `dvh` tracks the space actually on
+     screen; the `100%` above stays as the fallback for anything without it. */
+  height: 100dvh;
+}
+
+body {
+  /* The card tables' recipe with a green-grey top instead of a blue-grey one:
+     the lamp over a green cloth throws green onto the room around it. */
+  background: radial-gradient(120% 90% at 50% -12%, #17211c 0%, #0a0c0e 55%, #05060a 100%);
+  color: var(--color-pit-100);
+  font-family: var(--font-sans);
+  overscroll-behavior: none;
+
+  /* `viewport-fit=cover` lets the felt run under the notch and the home
+     indicator, which is right for the background and wrong for the chip rack
+     and the buttons. Padding the body back out by the insets keeps every
+     control reachable while the table still bleeds to the edge. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+
+  /* The felt is a tap surface. Without this, iOS reads a double-tap on a
+     number as a zoom. */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ------------------------------------------------------------------ *
+ * Keyboard focus
+ * ------------------------------------------------------------------ *
+ *
+ * Brass, because it is the one colour that reads against every surface here:
+ * the green cloth, a red or a black egg, the panel chrome and the mahogany
+ * well. Two rings rather than one — a dark halo under a bright core — so it
+ * survives whichever it lands on.
+ *
+ * `:focus-visible` rather than `:focus`, so clicking a chip does not leave a
+ * ring behind on it. `.focus-ring` below is a different thing entirely: a
+ * pulsing highlight on something the table is waiting for.
+ *
+ * The selector list is wrapped in `:where()` so it costs no specificity; the
+ * shadow is `!important` because half the buttons carry a Tailwind `shadow-*`
+ * utility that would otherwise win the cascade and silently delete the halo.
+ * All three of those were blackjack defects before they were decisions here.
+ */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-brass-300);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgb(0 0 0 / 0.55) !important;
+}
+
+/* ------------------------------------------------------------------ *
+ * Motion in the chrome
+ *
+ * Only the chrome's own movement lives here: dialogs and toasts arriving,
+ * and the one pulse the interface uses to say it is waiting. What the table
+ * does when a ball lands is `fx.css`.
+ * ------------------------------------------------------------------ */
+
+/* A dialog, a toast or a label arriving: up from a little below, and short. */
+@keyframes sweep-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.sweep-in {
+  animation: sweep-in 220ms ease-out backwards;
+}
+
+@keyframes pulse-focus {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-brass-400) 55%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 8px color-mix(in srgb, var(--color-brass-400) 0%, transparent);
+  }
+}
+
+.focus-ring {
+  animation: pulse-focus 1.6s ease-out infinite;
+}
+
+/*
+ * A player who has asked their operating system to stop moving things gets
+ * the interface without the motion: a dialog is simply open, a toast is
+ * simply there. The table's own three-way split — stop, remove, keep — is in
+ * `fx.css`, next to the effects it governs.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .sweep-in,
+  .focus-ring {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Scrollbars inside panels
+ * ------------------------------------------------------------------ */
+
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-pit-600) transparent;
+}
+
+.thin-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: var(--color-pit-600);
+  border-radius: 3px;
+}
+
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ------------------------------------------------------------------ *
+ * The chip rail
+ *
+ * The craps table sets its chip rack in a strip of the table's own wood, lit
+ * along the top edge and shaded into the groove, and of everything in that
+ * game's control bar it is the one piece that reads as furniture rather than
+ * as an app. The rack here sits in the same rail: the arcade's wood tokens,
+ * the craps gradient, and a brass hairline where the lamp catches the lip.
+ * The chips on it are value chips; the felt's wheel chips never sit here.
+ * ------------------------------------------------------------------ */
+
+.chip-rail {
+  background: linear-gradient(180deg, var(--color-wood-700) 0%, var(--color-wood-800) 40%, var(--color-wood-900) 100%);
+  border-top: 1px solid rgb(226 188 78 / 0.22);
+  box-shadow:
+    0 2px 0 rgb(255 255 255 / 0.06) inset,
+    0 -3px 12px rgb(0 0 0 / 0.6) inset,
+    0 6px 14px -8px rgb(0 0 0 / 0.8);
+}
+
+/* ------------------------------------------------------------------ *
+ * Tall viewports
+ *
+ * The felt scales to fit, so a tall narrow window leaves height empty above
+ * and below it. There the stats panel goes under the table instead of over it.
+ *
+ * 1279px, not three-card-poker's 1179px. That table's page makes the panel a
+ * drawer below Tailwind's `xl` (1280px) and closes it with Escape below 1280,
+ * while this rule stopped at 1180 — so between the two a tall window got a
+ * drawer where it had room for a column. One breakpoint everywhere: `xl`.
+ * ------------------------------------------------------------------ */
+
+@media (max-width: 1279px) and (min-height: 720px) {
+  .table-shell {
+    flex-direction: column;
+  }
+
+  /*
+   * `:not(.hidden)` is load-bearing. These rules sit outside Tailwind's layers,
+   * so they beat its utilities regardless of specificity: a bare
+   * `.stats-rail { display: block }` would beat the `hidden` utility and show
+   * the panel the player just closed.
+   */
+  /*
+   * A grid, not CSS columns. Columns under a max-height grow sideways — the
+   * extra ones spill off the right edge into a scrollbar nobody finds — where
+   * a grid wraps into rows and the panel scrolls down like every other panel.
+   */
+  .stats-rail:not(.hidden) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+    align-content: start;
+    gap: 0.5rem;
+    width: 100%;
+    max-height: 42vh;
+    overflow-y: auto;
+    border-left: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    position: static;
+    box-shadow: none;
+  }
+
+  /* Part of the page here, not a drawer over it: nothing to dismiss or dim. */
+  .rail-scrim {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Short viewports
+ *
+ * A phone in landscape has about 390 pixels of height, and the felt gets what
+ * the header and the control bar leave it. Every pixel taken back from those
+ * goes straight into the table.
+ * ------------------------------------------------------------------ */
+
+@media (max-height: 520px) {
+  .app-header {
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+
+  .control-bar {
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Portrait
+ *
+ * A roulette table is a long table: the wheel at the head, twelve streets of
+ * numbers, the columns at the foot. It fits a phone held sideways and
+ * squeezes to nothing held upright, so upright gets a message rather than a
+ * compressed felt. `max-width`, not `max-height` — the blackjack table shipped
+ * the other one, which is the dimension an upright phone has plenty of, and
+ * the hint fired on no phone at all.
+ * ------------------------------------------------------------------ */
+
+.rotate-hint {
+  display: none;
+}
+
+@media (orientation: portrait) and (max-width: 560px) {
+  .rotate-hint {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    padding: 2rem;
+    text-align: center;
+    background: radial-gradient(120% 90% at 50% 0%, #121c17, #06070a);
+  }
+
+  .rotate-hint ~ * {
+    /* The table keeps rendering behind the message so returning to landscape
+       is instant, but nothing behind it is reachable. */
+    pointer-events: none;
+    filter: blur(2px);
+  }
+}
+
+/* The wheel rocks rather than spins: the gesture being asked for is a turn of
+   the phone, not a spin of the wheel. */
+.rotate-hint__wheel {
+  animation: rock 2.4s ease-in-out infinite;
+}
+
+@keyframes rock {
+  0%,
+  100% {
+    transform: rotate(-8deg);
+  }
+  50% {
+    transform: rotate(8deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rotate-hint__wheel {
+    animation: none;
+  }
+}
