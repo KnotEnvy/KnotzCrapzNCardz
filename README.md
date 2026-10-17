@@ -253,7 +253,8 @@ pnpm run lint
 pnpm run test:stats         # the long simulations: house edge, or RTP
 ```
 
-Each app keeps its own handoff notes —
+[`HANDOFF.md`](HANDOFF.md) is the map: where the whole project stands and what
+is next. Each app keeps its own handoff notes —
 [`casino/handoff.json`](casino/handoff.json),
 [`TableGames/craps/handoff.json`](TableGames/craps/handoff.json),
 [`SlotsGames/DragonsShrine/handoff.json`](SlotsGames/DragonsShrine/handoff.json),
