@@ -28,6 +28,7 @@ import {
   qualifyingHands,
   sixCardFigures,
 } from '@/lib/engine/analysis';
+import { expectedCostPer100 } from '@/lib/expectedCost';
 import { dollars, fmt } from '@/lib/engine/money';
 import {
   ANTE_BONUS_TABLES,
@@ -78,8 +79,8 @@ function SetupDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
   return <SetupBody key={JSON.stringify(rules)} onClose={onClose} />;
 }
 
-/** An hour at the table, as the cost line prices it. */
-const HOUR = { hands: 100, ante: dollars(10), side: dollars(5) };
+/** Fixed stakes for comparing drafts before choosing the table. */
+const EXAMPLE = { ante: dollars(10), pairPlus: dollars(5), sixCard: dollars(5) };
 
 function SetupBody({ onClose }: { onClose: () => void }) {
   const table = useGame((s) => s.table);
@@ -92,12 +93,6 @@ function SetupBody({ onClose }: { onClose: () => void }) {
   const preset = matchingPreset(draft);
   const dirty = JSON.stringify(draft) !== JSON.stringify(table.rules);
   const betting = table.phase === 'BETTING';
-
-  const hourCost =
-    HOUR.hands *
-    ((HOUR.ante * figures.antePlay.houseEdge) / 100 +
-      (figures.pairPlus ? (HOUR.side * figures.pairPlus.houseEdge) / 100 : 0) +
-      (figures.sixCard ? (HOUR.side * figures.sixCard.houseEdge) / 100 : 0));
 
   return (
     <Modal
@@ -214,8 +209,8 @@ function SetupBody({ onClose }: { onClose: () => void }) {
               <CostRow label="6 Card Bonus" figure={figures.sixCard?.houseEdge ?? null} />
             </div>
             <p className="mt-2 text-[10px] leading-tight text-pit-400">
-              A hundred hands at a {fmt(HOUR.ante)} Ante, with {fmt(HOUR.side)} on each side bet this table books,
-              played perfectly, costs about {fmt(Math.round(hourCost))} on average.
+              A hundred hands at a {fmt(EXAMPLE.ante)} Ante, with {fmt(EXAMPLE.pairPlus)} on each side bet this table books,
+              played perfectly, costs about {fmt(expectedCostPer100(EXAMPLE, figures))} on average.
             </p>
             <p className="mt-1.5 text-[10px] leading-tight text-pit-500">
               Every figure on this screen is exact: counted over every hand a single deck can deal, not simulated and not
@@ -500,11 +495,46 @@ function StrategyBody({ rules }: { rules: TableRules }) {
  * Paytables
  * ------------------------------------------------------------------ */
 
+function StakeCosts() {
+  const table = useGame((s) => s.table);
+  const figures = tableFigures(table.rules);
+  return (
+    <Panel title="Expected cost per 100 hands at your stake" className="border-brass-400/25">
+      <dl className="divide-y divide-white/10">
+        {table.seats.filter((seat) => seat.occupied).map((seat) => {
+          const stakes = table.phase === 'BETTING' ? seat.bets : seat.wagers;
+          const lines = [
+            stakes.ante && `${fmt(stakes.ante)} Ante`,
+            figures.pairPlus && stakes.pairPlus && `${fmt(stakes.pairPlus)} Pair Plus`,
+            figures.sixCard && stakes.sixCard && `${fmt(stakes.sixCard)} 6 Card Bonus`,
+          ].filter(Boolean);
+          return (
+            <div key={seat.id} className="flex items-center justify-between gap-3 py-1.5">
+              <dt className="text-xs text-pit-100">
+                {seat.name}
+                <span className="ml-3 text-pit-300">{lines.join(' · ') || 'No bets placed'}</span>
+              </dt>
+              <dd className="font-mono text-base whitespace-nowrap text-brass-300 tabular-nums">
+                {fmt(expectedCostPer100(stakes, figures))}
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+      <p className="mt-1.5 text-[11px] leading-relaxed text-pit-400">
+        Average loss if you repeat these bets for 100 hands on the current paytables and play Q-6-4 or better.
+        The Ante edge includes Play and the Ante Bonus. Individual sessions vary.
+      </p>
+    </Panel>
+  );
+}
+
 function PaytablesDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const rules = useGame((s) => s.table.rules);
   return (
     <Modal open={open} onClose={onClose} wide title="Paytables" subtitle="Every table this game books, side by side, with the one in force marked.">
       <div className="space-y-5">
+        <StakeCosts />
         <p className="text-[11px] leading-relaxed text-pit-400">
           The same three cards are worth different amounts at different tables, and the difference is all in these
           columns. Each column&rsquo;s house edge is exact — the pays weighted by how many hands make them — and the

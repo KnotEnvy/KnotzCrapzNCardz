@@ -388,6 +388,31 @@ export function coneTexture(): THREE.CanvasTexture {
  * ------------------------------------------------------------------ */
 
 /**
+ * One lit wedge centred at u = ½. Offset this repeating mask on the rotor
+ * instead of repainting the full ring for each result. The thin bright edge
+ * keeps the number readable through the warmer, much dimmer centre.
+ */
+export function winnerTexture(kind: WheelKind): THREE.CanvasTexture {
+  return cached(`winner:${kind}`, () => {
+    const w = 2048;
+    const h = 64;
+    const width = w / ringCells(kind).length;
+    const [canvas, ctx] = surface(w, h);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, w, h);
+    const x = (w - width) / 2;
+    ctx.fillStyle = '#503008';
+    ctx.fillRect(x, 0, width, h);
+    ctx.shadowColor = '#ff9f16';
+    ctx.shadowBlur = 9;
+    ctx.strokeStyle = '#ffdf80';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(x + 3, 2, width - 6, h - 4);
+    return toTexture(canvas);
+  });
+}
+
+/**
  * The pocket floors and walls: each pocket its colour, a shade darker toward
  * its frets and toward its walls, where less light gets in.
  */

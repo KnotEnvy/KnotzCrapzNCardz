@@ -310,6 +310,45 @@ body {
     0 6px 14px -8px rgb(0 0 0 / 0.8);
 }
 
+.finales {
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.finales button {
+  font-size: 18px;
+}
+
+@media (min-width: 1800px) {
+  .app-header {
+    height: clamp(52px, 2.9vw, 64px);
+    column-gap: 0.8vw;
+    padding-inline: 1vw;
+  }
+
+  .app-header > h1 {
+    font-size: clamp(18px, 1vw, 24px);
+  }
+
+  .app-header > button,
+  .app-header > span {
+    font-size: clamp(14px, 0.8vw, 18px);
+  }
+
+  .control-bar {
+    height: clamp(92px, 5vw, 112px);
+  }
+
+  .chip-rail {
+    gap: 0.55vw;
+  }
+
+  .chip-rail .chip-face {
+    width: clamp(50px, 2.8vw, 64px);
+    height: auto;
+  }
+}
+
 /* ------------------------------------------------------------------ *
  * Tall viewports
  *

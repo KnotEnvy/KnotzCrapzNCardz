@@ -63,6 +63,28 @@ function runDriver(): void {
 }
 
 describe('the store', () => {
+  it.each([
+    ['RELAXED', 4200, 3820],
+    ['NORMAL', 2800, 2420],
+    ['FAST', 980, 600],
+  ] as const)('finishes the %s figure inside the same hold even if speed changes', async (speed, holdMs, figureMs) => {
+    const { settlementTiming } = await import('./useGame');
+    expect(settlementTiming(speed)).toEqual({ holdMs, figureMs });
+    reset();
+    state().setPref('speed', speed);
+    state().setWager('A', 'PAIR_PLUS', dollars(5));
+    state().deal();
+    for (let i = 0; i < 15 && !state().settlements.length; i++) vi.advanceTimersToNextTimer();
+    expect(state().settlements).toHaveLength(1);
+    state().setPref('speed', speed === 'FAST' ? 'RELAXED' : 'FAST');
+    expect(state().settlementFigureMs).toBe(figureMs);
+    vi.advanceTimersByTime(figureMs);
+    expect(state().settlements).toHaveLength(1);
+    vi.advanceTimersByTime(holdMs - figureMs);
+    expect(state().settlements).toHaveLength(0);
+    state().setPref('speed', 'NORMAL');
+  });
+
   it('keeps a graded decision on the seat it graded', () => {
     reset();
     state().setWager('A', 'ANTE', dollars(10));
@@ -197,5 +219,30 @@ describe('the store', () => {
     expect(state().table.phase).toBe('BETTING');
     expect(seatOf(state().table, 'A').bankroll).toBe(dollars(1000));
     expect(state().busy).toBe(false);
+  });
+
+  it('pans a lone third-seat hand to the right and deals the dealer in the centre', async () => {
+    reset();
+    const audio = await import('@/lib/audio');
+    const card = vi.spyOn(audio, 'sndCard');
+    const chips = vi.spyOn(audio, 'sndChip');
+    const sweep = vi.spyOn(audio, 'sndSweep');
+    try {
+      state().setPref('sound', true);
+      state().setSeatOccupied('C', true);
+      state().addChip('C', 'ANTE');
+      expect(chips).toHaveBeenCalledWith(0, 1, 0.55);
+      state().deal();
+      expect(card.mock.calls.map((args) => args[2])).toEqual([0.55, 0.55, 0.55, 0, 0, 0]);
+      runDriver();
+      state().decide('FOLD');
+      runDriver();
+      const { seatSweepDelay } = await import('./useGame');
+      expect(sweep).toHaveBeenCalledExactlyOnceWith(seatSweepDelay(2) / 1000, 0.55);
+    } finally {
+      vi.restoreAllMocks();
+      state().setPref('sound', false);
+      state().setSeatOccupied('C', false);
+    }
   });
 });

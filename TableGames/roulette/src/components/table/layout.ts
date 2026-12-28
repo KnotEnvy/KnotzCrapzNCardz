@@ -254,14 +254,17 @@ export const COMPACT: RouletteGeometry = {
   banner: { x: 898, y: 8 },
 };
 
+/** Leave a row between the track and the seat plates for the single-zero finales. */
+const SINGLE_FULL: RouletteGeometry = { ...FULL, racetrack: { ...FULL.racetrack!, y: 423 } };
+
 /**
  * Which geometry a container of this shape wants. FULL's own proportions are
  * 0.455 of height per unit of width and COMPACT's 0.344; below 0.40 the full
  * table would be scaled down by its depth and leave the width empty.
  */
-export function geometryFor(width: number, height: number): RouletteGeometry {
-  if (width <= 0 || height <= 0) return FULL;
-  return height / width < 0.4 ? COMPACT : FULL;
+export function geometryFor(width: number, height: number, wheel?: WheelKind): RouletteGeometry {
+  if (width > 0 && height > 0 && height / width < 0.4) return COMPACT;
+  return wheel === 'EUROPEAN' ? SINGLE_FULL : FULL;
 }
 
 /** The whole drawing, rail included: what the surface scales to fit. */

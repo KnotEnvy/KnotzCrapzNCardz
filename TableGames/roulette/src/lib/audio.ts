@@ -94,9 +94,9 @@
  *   sndFloorTap(delay, force)          a pocket floor   (physics `floor`)
  *   sndNoMoreBets(delay)               the call
  *   sndDolly(delay, lifting)           the marker down on the number, or off it
- *   sndChip(delay, stack)              chips down on the layout
- *   sndPay(delay, chips)               winnings cut and pushed to a player
- *   sndSweep(delay)                    losers raked off
+ *   sndChip(delay, stack, pan)              chips down on the layout
+ *   sndPay(delay, chips, pan)               winnings cut and pushed to a player
+ *   sndSweep(delay, pan)                    losers raked off
  *   sndWin(delay) / sndBigWin(delay)   the stings
  *   sndClick(delay) / sndDeny(delay)   the interface
  *
@@ -224,10 +224,19 @@ export function audioEnabled(): boolean {
   return enabled;
 }
 
-function ready(): { ctx: AudioContext; out: GainNode } | null {
+/** Keep the original bus (and its mute behaviour) on browsers without stereo panning. */
+export function spatialOutput(out: AudioNode, pan: number): AudioNode {
+  if (!pan || !Number.isFinite(pan) || typeof out.context.createStereoPanner !== 'function') return out;
+  const stereo = out.context.createStereoPanner();
+  stereo.pan.value = Math.min(1, Math.max(-1, pan));
+  stereo.connect(out);
+  return stereo;
+}
+
+function ready(pan = 0): { ctx: AudioContext; out: AudioNode } | null {
   if (!enabled || !ctx || !lane) return null;
   if (ctx.state === 'suspended') void ctx.resume();
-  return { ctx, out: lane };
+  return { ctx, out: spatialOutput(lane, pan) };
 }
 
 /* ------------------------------------------------------------------ *
@@ -236,6 +245,7 @@ function ready(): { ctx: AudioContext; out: GainNode } | null {
 
 interface NoiseOpts {
   delay?: number;
+  pan?: number;
   gain?: number;
   /** Filter frequency, in Hz: the centre of a bandpass, the corner otherwise. */
   freq?: number;
@@ -249,6 +259,7 @@ interface NoiseOpts {
 
 function noise({
   delay = 0,
+  pan = 0,
   gain = 0.2,
   freq = 2000,
   to,
@@ -257,7 +268,7 @@ function noise({
   decay = 0.08,
   type = 'bandpass',
 }: NoiseOpts): void {
-  const a = ready();
+  const a = ready(pan);
   if (!a || !noiseBuffer) return;
   const t = a.ctx.currentTime + Math.max(0, delay);
 
@@ -287,6 +298,7 @@ function noise({
 
 interface ToneOpts {
   delay?: number;
+  pan?: number;
   gain?: number;
   freq: number;
   /** Slide to this frequency over the life of the note, if given. */
@@ -298,6 +310,7 @@ interface ToneOpts {
 
 function tone({
   delay = 0,
+  pan = 0,
   gain = 0.15,
   freq,
   to,
@@ -305,7 +318,7 @@ function tone({
   decay = 0.18,
   type = 'sine',
 }: ToneOpts): void {
-  const a = ready();
+  const a = ready(pan);
   if (!a) return;
   const t = a.ctx.currentTime + Math.max(0, delay);
 
@@ -365,6 +378,7 @@ const rolling = new Set<RollHandle>();
  * the level table in the header.
  */
 const ROLL_LEVEL = 0.035;
+const WHEEL_PAN = -0.45;
 /** How long the roll takes to come up at the release and to go at the end. */
 const ROLL_FADE_IN = 0.06;
 const ROLL_FADE_OUT = 0.12;
@@ -422,7 +436,7 @@ function rollCurve(envelope: readonly RollSample[]): RollSample[] {
  * so there is no roll to start.
  */
 export function sndBallRoll(envelope: readonly RollSample[]): RollHandle {
-  const a = ready();
+  const a = ready(WHEEL_PAN);
   if (!a || !noiseBuffer) return SILENT;
   const curve = rollCurve(envelope);
   if (curve.length === 0) return SILENT;
@@ -549,7 +563,7 @@ export function sndBallRoll(envelope: readonly RollSample[]): RollHandle {
  * of the track. The roll takes over from here.
  */
 export function sndBallLaunch(delay = 0): void {
-  noise({ delay, gain: 0.05, freq: 1600, to: 3400, q: 0.8, attack: 0.012, decay: 0.1 });
+  noise({ pan: WHEEL_PAN, delay, gain: 0.05, freq: 1600, to: 3400, q: 0.8, attack: 0.012, decay: 0.1 });
   sndBallClack(delay + 0.06, 0.25);
 }
 
@@ -565,10 +579,10 @@ export function sndBallLaunch(delay = 0): void {
 export function sndBallClack(delay = 0, force = 0.6): void {
   const f = clamp01(force);
   const j = jitter();
-  noise({ delay, gain: 0.05 + f * 0.1, freq: (4200 + f * 1800) * j, q: 1.3, attack: 0.0006, decay: 0.01 + f * 0.01 });
-  noise({ delay, gain: 0.03 + f * 0.05, freq: 850 * j, q: 2, attack: 0.001, decay: 0.035 + f * 0.015 });
-  tone({ delay, gain: 0.012 + f * 0.022, freq: 2870 * j, attack: 0.0008, decay: 0.05 + f * 0.04 });
-  tone({ delay, gain: 0.008 + f * 0.014, freq: 4310 * j, attack: 0.0008, decay: 0.035 + f * 0.03 });
+  noise({ pan: WHEEL_PAN, delay, gain: 0.05 + f * 0.1, freq: (4200 + f * 1800) * j, q: 1.3, attack: 0.0006, decay: 0.01 + f * 0.01 });
+  noise({ pan: WHEEL_PAN, delay, gain: 0.03 + f * 0.05, freq: 850 * j, q: 2, attack: 0.001, decay: 0.035 + f * 0.015 });
+  tone({ pan: WHEEL_PAN, delay, gain: 0.012 + f * 0.022, freq: 2870 * j, attack: 0.0008, decay: 0.05 + f * 0.04 });
+  tone({ pan: WHEEL_PAN, delay, gain: 0.008 + f * 0.014, freq: 4310 * j, attack: 0.0008, decay: 0.035 + f * 0.03 });
 }
 
 /**
@@ -578,9 +592,9 @@ export function sndBallClack(delay = 0, force = 0.6): void {
 export function sndBallDrop(delay = 0, force = 0.6): void {
   const f = clamp01(force);
   const j = jitter(0.06);
-  noise({ delay, gain: 0.04 + f * 0.06, freq: 1500 * j, q: 1.6, attack: 0.001, decay: 0.03 });
-  noise({ delay, gain: 0.03 + f * 0.04, freq: 520 * j, q: 0.8, attack: 0.002, decay: 0.06, type: 'lowpass' });
-  noise({ delay: delay + 0.012, gain: 0.02 + f * 0.02, freq: 2800, to: 900, q: 0.9, attack: 0.01, decay: 0.1 });
+  noise({ pan: WHEEL_PAN, delay, gain: 0.04 + f * 0.06, freq: 1500 * j, q: 1.6, attack: 0.001, decay: 0.03 });
+  noise({ pan: WHEEL_PAN, delay, gain: 0.03 + f * 0.04, freq: 520 * j, q: 0.8, attack: 0.002, decay: 0.06, type: 'lowpass' });
+  noise({ pan: WHEEL_PAN, delay: delay + 0.012, gain: 0.02 + f * 0.02, freq: 2800, to: 900, q: 0.9, attack: 0.01, decay: 0.1 });
 }
 
 /**
@@ -594,9 +608,9 @@ export function sndBallDrop(delay = 0, force = 0.6): void {
 export function sndFretRattle(delay = 0, force = 0.5): void {
   const f = clamp01(force);
   const j = jitter();
-  noise({ delay, gain: 0.03 + f * 0.07, freq: 3800 * j, q: 2.2, attack: 0.0006, decay: 0.008 + f * 0.008 });
-  noise({ delay, gain: 0.015 + f * 0.035, freq: 1350 * j, q: 2.6, attack: 0.001, decay: 0.025 });
-  tone({ delay, gain: 0.006 + f * 0.012, freq: 5150 * j, attack: 0.0006, decay: 0.025 });
+  noise({ pan: WHEEL_PAN, delay, gain: 0.03 + f * 0.07, freq: 3800 * j, q: 2.2, attack: 0.0006, decay: 0.008 + f * 0.008 });
+  noise({ pan: WHEEL_PAN, delay, gain: 0.015 + f * 0.035, freq: 1350 * j, q: 2.6, attack: 0.001, decay: 0.025 });
+  tone({ pan: WHEEL_PAN, delay, gain: 0.006 + f * 0.012, freq: 5150 * j, attack: 0.0006, decay: 0.025 });
 }
 
 /**
@@ -606,8 +620,8 @@ export function sndFretRattle(delay = 0, force = 0.5): void {
 export function sndFloorTap(delay = 0, force = 0.5): void {
   const f = clamp01(force);
   const j = jitter(0.08);
-  noise({ delay, gain: 0.02 + f * 0.05, freq: 1100 * j, q: 1.6, attack: 0.001, decay: 0.02 + f * 0.02 });
-  noise({ delay, gain: 0.015 + f * 0.035, freq: 380 * j, q: 0.8, attack: 0.002, decay: 0.04, type: 'lowpass' });
+  noise({ pan: WHEEL_PAN, delay, gain: 0.02 + f * 0.05, freq: 1100 * j, q: 1.6, attack: 0.001, decay: 0.02 + f * 0.02 });
+  noise({ pan: WHEEL_PAN, delay, gain: 0.015 + f * 0.035, freq: 380 * j, q: 0.8, attack: 0.002, decay: 0.04, type: 'lowpass' });
 }
 
 /* ------------------------------------------------------------------ *
@@ -645,12 +659,14 @@ export function sndDolly(delay = 0, lifting = false): void {
 }
 
 /** A clay chip landing on felt. `stack` is how many land, 1..4. */
-export function sndChip(delay = 0, stack = 1): void {
+export function sndChip(delay = 0, stack = 1, pan = 0): void {
   const n = Math.min(4, Math.max(1, Math.round(stack)));
   for (let i = 0; i < n; i++) {
     const d = delay + i * 0.022 + Math.random() * 0.008;
-    noise({ delay: d, gain: 0.11, freq: 5200 + Math.random() * 1400, q: 2.2, attack: 0.0008, decay: 0.03 });
-    tone({ delay: d, gain: 0.05, freq: 620 + Math.random() * 90, to: 380, attack: 0.001, decay: 0.05, type: 'triangle' });
+    // A chip's click and resonant body shift together, independently of its neighbours.
+    const pitch = jitter(0.018);
+    noise({ delay: d, pan, gain: 0.11, freq: (5200 + Math.random() * 1400) * pitch, q: 2.2, attack: 0.0008, decay: 0.03 });
+    tone({ delay: d, pan, gain: 0.05, freq: (620 + Math.random() * 90) * pitch, to: 380 * pitch, attack: 0.001, decay: 0.05, type: 'triangle' });
   }
 }
 
@@ -659,14 +675,14 @@ export function sndChip(delay = 0, stack = 1): void {
  * slide, then the chips arriving. The card tables' push, with the stack's
  * height left to the caller.
  */
-export function sndPay(delay = 0, chips = 3): void {
-  noise({ delay, gain: 0.07, freq: 900, q: 0.6, attack: 0.02, decay: 0.22, type: 'lowpass' });
-  sndChip(delay + 0.12, chips);
+export function sndPay(delay = 0, chips = 3, pan = 0): void {
+  noise({ delay, pan, gain: 0.07, freq: 900, q: 0.6, attack: 0.02, decay: 0.22, type: 'lowpass' });
+  sndChip(delay + 0.12, chips, pan);
 }
 
 /** The dealer's hand sweeping lost chips off the layout. */
-export function sndSweep(delay = 0): void {
-  const a = ready();
+export function sndSweep(delay = 0, pan = 0): void {
+  const a = ready(pan);
   if (!a || !noiseBuffer) return;
   const t = a.ctx.currentTime + Math.max(0, delay);
   const src = a.ctx.createBufferSource();

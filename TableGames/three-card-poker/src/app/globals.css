@@ -427,7 +427,7 @@ body {
 }
 
 .settle-chip {
-  animation: rise-fade 2800ms ease-out forwards;
+  animation: rise-fade var(--settle-duration) ease-out forwards;
 }
 
 @keyframes sweep-in {

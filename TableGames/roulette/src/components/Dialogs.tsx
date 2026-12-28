@@ -210,7 +210,7 @@ function CallBets() {
       <p className="text-pit-400">
         Click a number on the racetrack for that number and its neighbours on the wheel, one straight-up each (the Neighbours
         button sets how many, 1 to 4 either side).
-        {calls.length ? ' The French sections place their classic chip patterns in one click.' : ' The French sections are dealt on the single-zero wheel only.'}
+        {calls.length ? ' The French sections place their classic chip patterns in one click. Finale 0–9 places one chip on each number ending in that digit, including zero for Finale 0.' : ' The French sections are dealt on the single-zero wheel only.'}
       </p>
       {calls.length ? (
         <table className="w-full text-left">

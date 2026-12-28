@@ -85,6 +85,7 @@ import type {
   TableState,
 } from '@/lib/engine/types';
 import { pocketCall } from '@/lib/engine/wheel';
+import { betAnchor, FULL } from '@/components/table/layout';
 import { DEALER_ANGLE } from '@/components/wheel/model';
 import {
   FPS,
@@ -153,6 +154,12 @@ export interface WheelClock {
  * - LANDED: the ball rests; the settlement is being dealt out beat by beat.
  */
 export type Stage = 'IDLE' | 'FLIGHT' | 'CLOSED' | 'LANDED';
+
+/** Only the result beat reveals a new pocket. Keep it lit after the dolly lifts, including on reload. */
+export function winningPocket({ stage, showing, table }: Pick<State, 'stage' | 'showing' | 'table'>): Pocket | null {
+  if (stage === 'LANDED') return showing?.pocket ?? null;
+  return stage === 'IDLE' ? table.history.at(-1) ?? null : null;
+}
 
 /** The dealer's order after the ball rests, one step at a time (rules.md §6.5). */
 export const BEATS = ['RESULT', 'DOLLY', 'SWEPT_OUTSIDE', 'SWEPT_INSIDE', 'PAID_OUTSIDE', 'PAID_INSIDE', 'LIFT'] as const;
@@ -424,21 +431,28 @@ export const useGame = create<State>()(
         return false;
       };
 
+      // Use the layout's relative positions even when the compact felt is in use.
+      const panFor = (bets: readonly Pick<Placement, 'bet'>[]) => {
+        const layout = layoutOf(get().table);
+        const x = bets.reduce((sum, p) => sum + (betAnchor(FULL, layout, p.bet)?.x ?? FULL.w / 2), 0);
+        return bets.length ? (x / bets.length / FULL.w - 0.5) * 1.6 : 0;
+      };
+
       /**
        * An action that adds chips across the layout — same bets, double — as one
        * undo step: whatever it added, bet by bet, is what Undo takes back.
        */
-      const applyUndoable = (seat: SeatId, act: (t: TableState) => ActionResult): boolean => {
+      const applyUndoable = (seat: SeatId, act: (t: TableState) => ActionResult) => {
         const before = new Map(seatPattern(get().table, seat).map((p) => [p.bet, p.amount]));
-        if (!apply(act(get().table))) return false;
+        if (!apply(act(get().table))) return;
         const added = seatPattern(get().table, seat)
           .map((p) => ({ bet: p.bet, amount: p.amount - (before.get(p.bet) ?? 0) }))
           .filter((p) => p.amount > 0);
         if (added.length) {
           pushUndo(seat, added);
           markPlaced(added);
+          sndChip(0, 3, panFor(added));
         }
-        return true;
       };
 
       const markPlaced = (placements: readonly Placement[]) =>
@@ -467,7 +481,7 @@ export const useGame = create<State>()(
         if (apply(place(get().table, seat, placements))) {
           markPlaced(placements);
           pushUndo(seat, placements);
-          sndChip(0, placements.length);
+          sndChip(0, placements.length, panFor(placements));
         }
       };
 
@@ -525,7 +539,11 @@ export const useGame = create<State>()(
         const inside = (x: StakeSettlement) => byId.get(x.bet)?.inside ?? true;
         const losing = (x: StakeSettlement) => x.outcome === 'LOSE' || x.outcome === 'HALF' || x.outcome === 'CONFISCATED';
         const paying = (x: StakeSettlement) => x.outcome === 'WIN' || x.outcome === 'FREED';
-        const sweepSound = (xs: StakeSettlement[]) => [...new Set(xs.map((x) => x.seat))].forEach((_, i) => sndSweep(i * 0.09));
+        const sweepSound = (xs: StakeSettlement[]) =>
+          [...new Set(xs.map((x) => x.seat))].forEach((seat, i) => sndSweep(i * 0.09, panFor(xs.filter((x) => x.seat === seat))));
+        const paySound = (xs: StakeSettlement[]) => {
+          if (xs.length) sndPay(0, Math.min(6, xs.length + 2), panFor(xs));
+        };
         // The dealer's order: outside losers, inside losers, outside winners, inside winners.
         later(beats.sweepOutside, () => {
           beat('SWEPT_OUTSIDE');
@@ -537,13 +555,11 @@ export const useGame = create<State>()(
         });
         later(beats.payOutside, () => {
           beat('PAID_OUTSIDE');
-          const n = result.sequence.filter((x) => paying(x) && !inside(x)).length;
-          if (n) sndPay(0, Math.min(6, n + 2));
+          paySound(result.sequence.filter((x) => paying(x) && !inside(x)));
         });
         later(beats.payInside, () => {
           beat('PAID_INSIDE');
-          const n = result.sequence.filter((x) => paying(x) && inside(x)).length;
-          if (n) sndPay(0, Math.min(6, n + 2));
+          paySound(result.sequence.filter((x) => paying(x) && inside(x)));
         });
         later(beats.seatNets, () => {
           const best = Math.max(0, ...result.settlements.map((x) => x.net));
@@ -627,13 +643,13 @@ export const useGame = create<State>()(
             get().toast('No previous spin to repeat.');
             return;
           }
-          if (applyUndoable(seat, (t) => rebet(t, seat, previous))) sndChip(0, 3);
+          applyUndoable(seat, (t) => rebet(t, seat, previous));
         },
 
         double: () => {
           const seat = armedSeat();
           if (!seat) return;
-          if (applyUndoable(seat, (t) => doubleBets(t, seat))) sndChip(0, 3);
+          applyUndoable(seat, (t) => doubleBets(t, seat));
         },
 
         spin: () => {

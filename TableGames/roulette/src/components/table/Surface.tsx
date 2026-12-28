@@ -40,7 +40,7 @@ import {
 import { BoxFlashes, Flights, StraightUpBurst, Wash, Wave } from '@/components/table/Fx';
 import { KeyboardLayout } from '@/components/table/KeyboardLayout';
 import { Marquee } from '@/components/table/Marquee';
-import { Racetrack } from '@/components/table/Racetrack';
+import { FinaleStrip, Racetrack } from '@/components/table/Racetrack';
 import {
   GhostChip,
   WheelStackSvg,
@@ -55,9 +55,9 @@ import { cn } from '@/components/ui/primitives';
 import { layoutFor } from '@/lib/engine/bets';
 import { fmt, fmtSigned } from '@/lib/engine/money';
 import { onLayout } from '@/lib/engine/table';
-import type { Pocket, SeatId, Stake, StakeSettlement } from '@/lib/engine/types';
+import type { CallBet, Pocket, SeatId, Stake, StakeSettlement } from '@/lib/engine/types';
 import { colourOf, pocketLabel } from '@/lib/engine/wheel';
-import { betsAreOpen, reached, useGame, useShownTable, type Showing } from '@/lib/store/useGame';
+import { betsAreOpen, reached, useGame, useShownTable, winningPocket, type Showing } from '@/lib/store/useGame';
 
 interface Hover {
   hit: FeltHit | null;
@@ -113,6 +113,7 @@ export function Surface({
   const table = useGame((s) => s.table);
   const prefs = useGame((s) => s.prefs);
   const wheel = useGame((s) => s.wheel);
+  const winner = useGame(winningPocket);
   const stage = useGame((s) => s.stage);
   const closeUp = useGame((s) => s.closeUp);
   const showing = useGame((s) => s.showing);
@@ -135,13 +136,12 @@ export function Surface({
 
   const [hover, setHover] = React.useState<Hover | null>(null);
   const [sheetHover, setTrackHover] = React.useState<TrackHit | null>(null);
-  // The sheet can close without a pointerleave (Escape, the spin), so its hover only counts while it is open.
-  const trackHover = trackOpen ? sheetHover : null;
+  const [finale, setFinale] = React.useState<CallBet | null>(null);
   const [pressed, setPressed] = React.useState(false);
 
   const rules = table.rules;
   const layout = layoutFor(rules.wheel, rules.topLine);
-  const g = geometryFor(box.width, box.height);
+  const g = geometryFor(box.width, box.height, rules.wheel);
   const outer = outerSize(g);
   const scale = box.width === 0 ? 1 : Math.min(box.width / outer.w, box.height / outer.h);
   const open = betsAreOpen({ table, stage });
@@ -237,8 +237,24 @@ export function Surface({
 
   /* ---------------- light and tooltip ---------------- */
 
+  // A sheet can close without pointerleave (Escape, resize or Spin).
+  const sheetOpen = kind === 'COMPACT' && trackOpen;
+  const trackHover = sheetOpen ? sheetHover : null;
   const onTrack = hover?.track ?? trackHover;
-  const trackCall = onTrack?.call ?? null;
+  const showFinales = rules.wheel === 'EUROPEAN' && (!!g.racetrack || sheetOpen);
+  const trackCall = onTrack?.call ?? (showFinales && open ? finale : null);
+  const finales = showFinales ? (
+    <FinaleStrip
+      wheel={rules.wheel}
+      chip={prefs.chip}
+      blocked={!open}
+      onHover={setFinale}
+      onPick={(call) => {
+        const s = useGame.getState();
+        if (betsAreOpen(s) && s.table.rules.wheel === 'EUROPEAN') s.addCall(call);
+      }}
+    />
+  ) : null;
   const marked = showing && reached(showing, 'DOLLY') && !reached(showing, 'LIFT') ? showing.pocket : null;
   const light: FeltLight | null = hover?.hit
     ? { bets: [hover.hit.bet.id], blocked: !open }
@@ -247,7 +263,7 @@ export function Surface({
       : marked !== null
         ? { bets: [], pockets: [marked] }
         : null;
-  const sheetLight = trackHover ? lightSets(layout, callBets(trackHover.call, rules)) : null;
+  const sheetLight = sheetOpen && trackCall ? lightSets(layout, callBets(trackCall, rules)) : null;
   const choice = armed?.prisonChoice ?? 'PRISON';
   const info: BetInfo | null = hover?.hit
     ? describeBet(hover.hit.bet, rules, { courtesy: hover.hit.courtesy, choice })
@@ -338,6 +354,7 @@ export function Surface({
             >
               <LazyWheelStage
                 kind={rules.wheel}
+                winner={winner}
                 law={wheel.law}
                 lawStart={wheel.lawStart}
                 rest={wheel.rest}
@@ -349,6 +366,11 @@ export function Surface({
               />
             </div>
 
+            {g.racetrack && finales ? (
+              <div className="absolute z-[31]" style={{ left: g.racetrack.x, top: g.racetrack.y + g.racetrack.h + 5, width: g.racetrack.w, height: 32 }}>
+                {finales}
+              </div>
+            ) : null}
             <Plates g={g} showing={showing} />
 
             {g.marquee ? <Marquee g={g} history={history} spins={spins} limits={rules.limits} fresh={dollyDown} /> : null}
@@ -453,8 +475,8 @@ export function Surface({
         </div>
       </div>
 
-      {g.kind === 'COMPACT' && trackOpen ? (
-        <div className="absolute inset-x-2 bottom-1 z-40 rounded-2xl border border-white/10 bg-pit-900/92 p-1.5 shadow-2xl backdrop-blur">
+      {sheetOpen ? (
+        <div className="absolute inset-x-2 bottom-1 z-40 mx-auto max-w-[900px] rounded-2xl border border-white/10 bg-pit-900/92 p-1.5 shadow-2xl backdrop-blur">
           <button
             type="button"
             onClick={onTrackClose}
@@ -475,6 +497,7 @@ export function Surface({
               if (open) useGame.getState().addCall(h.call);
             }}
           />
+          {finales ? <div className="mt-1 h-8">{finales}</div> : null}
         </div>
       ) : null}
 

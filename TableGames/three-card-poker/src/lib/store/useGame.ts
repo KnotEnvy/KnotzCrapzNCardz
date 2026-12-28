@@ -23,6 +23,7 @@ import { createJSONStorage, persist, type StateStorage } from 'zustand/middlewar
 import { persistKey } from '@/lib/casino/mode';
 import {
   initAudio,
+  seatPan,
   setAudioEnabled,
   sndBonus,
   sndCard,
@@ -33,6 +34,7 @@ import {
   sndFold,
   sndLose,
   sndMachine,
+  sndPush,
   sndPushResult,
   sndShuffle,
   sndSweep,
@@ -94,6 +96,17 @@ const TIMING = {
 export type Speed = 'RELAXED' | 'NORMAL' | 'FAST';
 
 const SPEED_SCALE: Record<Speed, number> = { RELAXED: 1.5, NORMAL: 1, FAST: 0.35 };
+
+/**
+ * The hold starts before React mounts the figures. Allow for two slow paints
+ * with three seats on a software renderer, even during the 980 ms FAST hold.
+ */
+const FIGURE_PAINT_MARGIN = 380;
+
+export function settlementTiming(speed: Speed) {
+  const holdMs = Math.round(TIMING.settleHold * SPEED_SCALE[speed]);
+  return { holdMs, figureMs: holdMs - FIGURE_PAINT_MARGIN };
+}
 
 /**
  * When a hand's stack arrives from the machine, by its place in dealing order.
@@ -284,6 +297,8 @@ export interface GameStore {
   autoplay: boolean;
   /** The settlements from the round just finished, for the felt to show. */
   settlements: Settlement[];
+  /** Captured with the hold so a speed change during payout affects the next hand. */
+  settlementFigureMs: number;
   toasts: Toast[];
   grades: Grade[];
   /** Last round's wagers, so "same bet" is one button. */
@@ -370,10 +385,10 @@ export const useGame = create<GameStore>()(
         sound(sndFlip, 0);
         sound(sndFlip, 0.09);
         sound(sndFlip, 0.18);
-        const seats = res.table.seats.filter((s) => s.cards.length === 3).length;
-        for (let i = 0; i < seats; i++) sound(sndFlip, seatRevealDelay(i, speed) / 1000);
+        const seats = res.table.seats.filter((s) => s.cards.length === 3);
+        seats.forEach((seat, i) => sound(sndFlip, seatRevealDelay(i, speed) / 1000, seatPan(seat.id)));
 
-        later(finishRound, seatRevealDelay(seats, speed) + ms(TIMING.afterReveal));
+        later(finishRound, seatRevealDelay(seats.length, speed) + ms(TIMING.afterReveal));
       };
 
       const finishRound = () => {
@@ -383,7 +398,8 @@ export const useGame = create<GameStore>()(
           return;
         }
         const { table, settlements } = settle(t);
-        set({ table, settlements });
+        const { holdMs, figureMs } = settlementTiming(get().prefs.speed);
+        set({ table, settlements, settlementFigureMs: figureMs });
         scoreSounds(settlements, sound);
 
         later(() => {
@@ -394,7 +410,7 @@ export const useGame = create<GameStore>()(
           }
           set({ table: cleared.table, settlements: [], busy: false });
           if (get().autoplay) later(() => get().deal(), ms(500));
-        }, ms(TIMING.settleHold));
+        }, holdMs);
       };
 
       /**
@@ -434,6 +450,7 @@ export const useGame = create<GameStore>()(
         dealing: false,
         autoplay: false,
         settlements: [],
+        settlementFigureMs: settlementTiming('NORMAL').figureMs,
         toasts: [],
         grades: [],
         lastBets: new Map(),
@@ -451,11 +468,13 @@ export const useGame = create<GameStore>()(
           initAudio();
           const { table, prefs } = get();
           const current = seatOf(table, seatId).bets[SPOT_KEY[spot]];
-          if (apply(setWagerIn(table, seatId, spot, current + prefs.chip))) sound(sndChip, 0, 1);
+          if (apply(setWagerIn(table, seatId, spot, current + prefs.chip))) sound(sndChip, 0, 1, seatPan(seatId));
         },
 
         setWager(seatId, spot, cents) {
-          apply(setWagerIn(get().table, seatId, spot, cents));
+          const table = get().table;
+          const current = seatOf(table, seatId).bets[SPOT_KEY[spot]];
+          if (apply(setWagerIn(table, seatId, spot, cents)) && cents > current) sound(sndChip, 0, 1, seatPan(seatId));
         },
 
         clearBet(seatId) {
@@ -463,12 +482,16 @@ export const useGame = create<GameStore>()(
         },
 
         rebet() {
-          if (apply(rebetIn(get().table, get().lastBets))) sound(sndChip, 0, 2);
+          const { table, lastBets } = get();
+          if (!apply(rebetIn(table, lastBets))) return;
+          get().table.seats.forEach((seat, i) => {
+            if (seat.bets !== table.seats[i].bets) sound(sndChip, i * 0.06, 2, seatPan(seat.id));
+          });
         },
 
         rebuy(seatId, cents) {
           if (apply(rebuyIn(get().table, seatId, cents))) {
-            sound(sndChip, 0, 3);
+            sound(sndChip, 0, 3, seatPan(seatId));
             get().toast('Rebuy.', 'ok');
           }
         },
@@ -496,11 +519,13 @@ export const useGame = create<GameStore>()(
           set({ table: res.table, lastBets: bets, settlements: [], busy: true, dealing: true });
 
           const speed = get().prefs.speed;
-          const stacks = res.table.seats.filter((s) => s.cards.length === 3).length + 1;
+          const seats = res.table.seats.filter((s) => s.cards.length === 3);
           sound(sndMachine, 0);
-          for (let i = 0; i < stacks; i++) {
-            for (let c = 0; c < 3; c++) sound(sndCard, 0.12 + seatDealDelay(i, speed) / 1000 + c * 0.055, 0.3 + c * 0.12);
-          }
+          // Stack order controls time, physical position controls pan. The dealer always takes the last stack.
+          [...seats, null].forEach((seat, i) => {
+            const pan = seatPan(seat?.id ?? null);
+            for (let c = 0; c < 3; c++) sound(sndCard, 0.12 + seatDealDelay(i, speed) / 1000 + c * 0.055, 0.3 + c * 0.12, pan);
+          });
 
           later(() => {
             set({ dealing: false });
@@ -512,10 +537,10 @@ export const useGame = create<GameStore>()(
             }
             set({ busy: false });
             if (t.phase === 'DECIDING') {
-              sound(sndFlip, 0);
+              sound(sndFlip, 0, seatPan(t.focus));
               if (get().autoplay) scheduleBot();
             }
-          }, seatDealDelay(stacks, speed) + ms(TIMING.afterDeal));
+          }, seatDealDelay(seats.length + 1, speed) + ms(TIMING.afterDeal));
         },
 
         decide(decision) {
@@ -558,16 +583,16 @@ export const useGame = create<GameStore>()(
             return;
           }
           set((s) => ({ table: res.table, grades: entry ? [entry, ...s.grades].slice(0, 40) : s.grades }));
-          if (entry && !entry.correct) sound(sndWrong, 0.05);
-          if (decision === 'PLAY') sound(sndChip, 0, 2);
-          else sound(sndFold, 0);
+          if (entry && !entry.correct) sound(sndWrong, 0.05, seatPan(seat.id));
+          if (decision === 'PLAY') sound(sndChip, 0, 2, seatPan(seat.id));
+          else sound(sndFold, 0, seatPan(seat.id));
 
           if (res.table.phase === 'SHOWDOWN') {
             set({ busy: true });
             later(runShowdown, ms(TIMING.beforeReveal));
             return;
           }
-          sound(sndFlip, 0.2);
+          sound(sndFlip, 0.2, seatPan(res.table.focus));
           if (get().autoplay) scheduleBot();
         },
 
@@ -715,14 +740,19 @@ function scoreSounds(
   sound: <A extends unknown[]>(fn: (...args: A) => void, ...args: A) => void,
 ): void {
   if (settlements.length === 0) return;
-  const bonus = settlements.some((s) => s.kind !== 'ANTE' && s.kind !== 'PLAY' && s.net > 0);
-  const won = settlements.some((s) => s.net > 0);
-  const pushed = settlements.every((s) => s.net >= 0);
+  const wins = settlements.filter((s) => s.net > 0);
+  const bonus = wins.find((s) => s.kind !== 'ANTE' && s.kind !== 'PLAY');
+  const lead = bonus ?? wins[0];
+  const loss = settlements.find((s) => s.net < 0);
 
-  if (bonus) sound(sndBonus, 0.1);
-  else if (won) sound(sndWin, 0.1);
-  else if (pushed) sound(sndPushResult, 0.1);
-  else sound(sndLose, 0.1);
+  if (lead) {
+    sound(bonus ? sndBonus : sndWin, 0.1, seatPan(lead.seat));
+    // Keep one sting for the round, with a separate chip push for each other winner.
+    for (const id of new Set(wins.map((s) => s.seat))) {
+      if (id !== lead.seat) sound(sndPush, 0.15 + seatSettleDelay(SEAT_IDS.indexOf(id)) / 1000, seatPan(id));
+    }
+  } else if (loss) sound(sndLose, 0.1, seatPan(loss.seat));
+  else sound(sndPushResult, 0.1, seatPan(settlements[0].seat));
 
   /*
    * The dealer clearing the losers, one seat after another.
@@ -734,7 +764,7 @@ function scoreSounds(
    */
   const lost = new Set(settlements.filter((s) => s.net < 0).map((s) => s.seat));
   SEAT_IDS.forEach((id, i) => {
-    if (lost.has(id)) sound(sndSweep, seatSweepDelay(i) / 1000);
+    if (lost.has(id)) sound(sndSweep, seatSweepDelay(i) / 1000, seatPan(id));
   });
 }
 

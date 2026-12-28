@@ -76,12 +76,11 @@ const LANE_X: Readonly<Record<Lane, number>> = { RED: 26, GREEN: 54, BLACK: 82 }
 const LED: Readonly<Record<Lane, string>> = { RED: 'led-red', GREEN: 'led-green', BLACK: 'led-white' };
 
 const BEZEL = 4;
-const HEADER = 32;
-const NEWEST = 50;
+const PLATE = 28;
+const HEADER = 43;
+const NEWEST = 39;
 const ROW = 20;
 const FOOTER = 22;
-/** How far down the newest row the "LAST" label reaches, which a streak tick beside it must clear. */
-const LAST_CLEAR = 14;
 
 /** The top and bottom of row i on the glass: row 0 is the newest, taller than the rest. */
 function rowSpan(i: number): [number, number] {
@@ -174,16 +173,30 @@ function MarqueeInner({ g, history, spins, limits, fresh = false, className }: M
           className="marquee-glass absolute overflow-hidden"
           style={{ left: BEZEL, top: BEZEL, width: glassW, height: m.h - BEZEL * 2 }}
         >
-          <div className="marquee-plate absolute left-0 right-0 top-0 flex items-center justify-center" style={{ height: HEADER - 4 }}>
+          <div className="marquee-plate absolute left-0 right-0 top-0 flex items-center justify-center" style={{ height: PLATE }}>
             <span className="font-display" style={{ fontSize: 13, fontWeight: 600, letterSpacing: '0.24em', paddingLeft: '0.24em' }}>
               ROULETTE
             </span>
           </div>
 
+          {/* Etched dividers stay behind the lamps, including the oversized last result. */}
+          {(['RED', 'GREEN', 'BLACK'] as const).map((lane) => (
+            <span key={lane} className={cn('marquee-num absolute', LED[lane])}
+              style={{ left: LANE_X[lane], top: (PLATE + HEADER) / 2, fontSize: 9, letterSpacing: '0.06em', opacity: 0.66 }}>
+              {lane === 'GREEN' ? '0' : lane}
+            </span>
+          ))}
+          {[LANE_X.RED, LANE_X.BLACK].map((x) => (
+            <div key={x} className="absolute" style={{
+              left: (x + LANE_X.GREEN) / 2, top: PLATE + 3, bottom: FOOTER, width: 1,
+              background: 'linear-gradient(#ffebba55, #adcce622 15%, #adcce62b 70%, #adcce60c)',
+              boxShadow: '1px 0 0 #0008',
+            }} />
+          ))}
           {shown.length === 0 ? (
             <div
               className="absolute left-0 right-0 text-center font-display text-pit-500"
-              style={{ top: HEADER + 16, fontSize: 9, letterSpacing: '0.18em' }}
+              style={{ top: HEADER + 12, fontSize: 9, letterSpacing: '0.18em' }}
             >
               NO SPINS
             </div>
@@ -192,13 +205,10 @@ function MarqueeInner({ g, history, spins, limits, fresh = false, className }: M
           {/* The newest number: big, in its lane, with a brass rule under it. */}
           {shown[0] !== undefined ? (
             <div className="absolute left-0 right-0" style={{ top: HEADER, height: NEWEST }}>
-              <span className="absolute font-display text-pit-400" style={{ left: 5, top: 3, fontSize: 7, letterSpacing: '0.16em' }}>
-                LAST
-              </span>
               <span
                 key={spins}
                 className={cn('marquee-num absolute', LED[lanes[0]], fresh && 'marquee-new')}
-                style={{ left: LANE_X[lanes[0]], top: NEWEST / 2 + 3, fontSize: 40 }}
+                style={{ left: LANE_X[lanes[0]], top: NEWEST / 2 - 1, fontSize: 32 }}
               >
                 {pocketLabel(shown[0])}
               </span>
@@ -227,11 +237,9 @@ function MarqueeInner({ g, history, spins, limits, fresh = false, className }: M
               );
             })}
             {/* A brass tick beside any run of three or more in one lane. Static:
-                a streak is information, not an event. A run that includes the
-                newest number starts under the "LAST" label rather than
-                through it. */}
+                a streak is information, not an event. */}
             {streaks(lanes).map(([a, b, lane]) => {
-              const top = a === 0 ? HEADER + LAST_CLEAR : rowSpan(a)[0] + 4;
+              const top = rowSpan(a)[0] + 4;
               return (
                 <div
                   key={`${a}-${lane}`}
@@ -250,14 +258,14 @@ function MarqueeInner({ g, history, spins, limits, fresh = false, className }: M
           </div>
 
           <div
-            className="absolute bottom-0 left-0 right-0 flex items-center justify-center font-display led-amber"
-            style={{ height: FOOTER, fontSize: 9, fontWeight: 500, letterSpacing: '0.14em', borderTop: '1px solid rgba(255,181,71,0.14)' }}
+            className="absolute bottom-0 left-0 right-0 flex items-center justify-center font-display whitespace-nowrap led-amber"
+            style={{ height: FOOTER, fontSize: 9, fontWeight: 500, letterSpacing: '0.04em', borderTop: '1px solid rgba(255,181,71,0.14)' }}
           >
             MIN {fmt(limits.minInside)} · MAX {fmt(limits.maxStraight)}
           </div>
 
           {/* Last, over every lamp behind the glass but not the brass plate. */}
-          <div className="marquee-led absolute inset-x-0 bottom-0" style={{ top: HEADER - 4 }} />
+          <div className="marquee-led absolute inset-x-0 bottom-0" style={{ top: PLATE }} />
         </div>
       </div>
     </div>
