@@ -216,6 +216,28 @@ export function maxInsurance(mainBet: number): number {
 }
 
 /* ------------------------------------------------------------------ *
+ * What surrender means at this table
+ * ------------------------------------------------------------------ */
+
+/**
+ * The surrender rule a table really plays, whatever its placard says.
+ *
+ * "Late" means *after the dealer has checked for a natural*. A no-hole-card
+ * dealer has nothing to check: they hold one card until every player is
+ * finished, so a hand folded in the player phase is folded before the natural
+ * exists, and half the bet is safe from it. That is the definition of early
+ * surrender, and the engine settles the two to the same cent.
+ *
+ * So both the price list and the chart ask this rather than reading
+ * `rules.surrender`. They used to read it separately and were wrong together:
+ * a LATE + ENHC table was priced at 0.08% for a rule worth 0.63%, and advised
+ * from a chart that hit hands it should have folded.
+ */
+export function effectiveSurrender(rules: Pick<TableRules, 'surrender' | 'holeCard'>): SurrenderRule {
+  return rules.surrender === 'LATE' && rules.holeCard === 'ENHC' ? 'EARLY' : rules.surrender;
+}
+
+/* ------------------------------------------------------------------ *
  * What each rule costs
  * ------------------------------------------------------------------ */
 
@@ -328,7 +350,12 @@ export function ruleEffects(rules: TableRules): RuleEffect[] {
   if (rules.resplitAces !== BASELINE.resplitAces) push('Re-split aces', RULE_EFFECTS.resplitAces);
   if (rules.oneCardOnSplitAces !== BASELINE.oneCardOnSplitAces) push('Hit split aces', RULE_EFFECTS.hitSplitAces);
   if (rules.surrender !== BASELINE.surrender) {
-    push(`${rules.surrender === 'EARLY' ? 'Early' : 'Late'} surrender`, RULE_EFFECTS.surrender[rules.surrender]);
+    const played = effectiveSurrender(rules);
+    // Named for what it is worth, with the placard's own word kept beside it:
+    // a line reading "Late surrender +0.63" would look like a misprint.
+    const label =
+      played !== rules.surrender ? 'Late surrender, before any hole card' : `${played === 'EARLY' ? 'Early' : 'Late'} surrender`;
+    push(label, RULE_EFFECTS.surrender[played]);
   }
   if (rules.holeCard !== BASELINE.holeCard) push('No hole card', RULE_EFFECTS.enhc);
 

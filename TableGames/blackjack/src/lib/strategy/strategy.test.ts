@@ -530,6 +530,48 @@ describe('chart integrity', () => {
     }
   });
 
+  /*
+   * With no hole card, late surrender *is* early surrender.
+   *
+   * The dealer holds one card until the players are done, so there is no peek
+   * for "late" to come after. The setup screen can build this table and no
+   * preset ships it, which is how the chart came to hit hands it should fold.
+   */
+  it('advises late surrender as early surrender when there is no hole card', () => {
+    for (const decks of [1, 2, 4, 6, 8]) {
+      for (const hitsSoft17 of [false, true]) {
+        for (const das of [false, true]) {
+          const table = { ...rules, decks, hitsSoft17, das, holeCard: 'ENHC' as const };
+          const late = chartFor({ ...table, surrender: 'LATE' });
+          const early = chartFor({ ...table, surrender: 'EARLY' });
+          expect(late, `${decks}d ${hitsSoft17 ? 'H17' : 'S17'} das=${das}`).toEqual(early);
+        }
+      }
+    }
+
+    // The cells that say so, and the same ones at a table that peeks.
+    const at = (holeCard: 'PEEK' | 'ENHC', total: number, up: number) =>
+      chartFor({ ...rules, surrender: 'LATE', holeCard }).hard[total][UPCARDS.indexOf(up)];
+    expect(at('ENHC', 12, 11)).toBe('R');
+    expect(at('PEEK', 12, 11)).toBe('H');
+    expect(at('ENHC', 14, 10)).toBe('R');
+    expect(at('PEEK', 14, 10)).toBe('H');
+  });
+
+  it('falls back to a play the table would make when a surrender cell cannot fold', () => {
+    const col = UPCARDS.indexOf(11);
+    for (const surrender of ['LATE', 'EARLY'] as const) {
+      const enhc = chartFor({ ...rules, surrender, holeCard: 'ENHC' });
+      // Seventeen that cannot fold stands. As `R` it was told to hit.
+      expect(enhc.hard[17][col]).toBe('Rs');
+      // Eights that cannot fold are not split into a possible natural.
+      expect(enhc.pairs[8][col]).toBe('R');
+      expect(enhc.pairs[8][UPCARDS.indexOf(10)]).toBe('R');
+    }
+    // Where the dealer has peeked, or can, splitting them is still right.
+    expect(chartFor({ ...rules, surrender: 'EARLY', holeCard: 'PEEK' }).pairs[8][col]).toBe('Rp');
+  });
+
   it('collapses surrender cells at a table that does not offer it', () => {
     const withLS = chartFor({ ...rules, surrender: 'LATE' });
     const without = chartFor({ ...rules, surrender: 'NONE' });
@@ -627,6 +669,38 @@ describe('chart integrity', () => {
     const enhc = chartFor({ ...rules, holeCard: 'ENHC' });
     const peek = chartFor({ ...rules, holeCard: 'PEEK' });
     expect(enhc.hard[11][UPCARDS.indexOf(10)]).not.toBe(peek.hard[11][UPCARDS.indexOf(10)]);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * Folding during the offers
+ * ------------------------------------------------------------------ */
+
+describe('the early surrender offer', () => {
+  /*
+   * Surrender is the only live move while the offers are open, and the advisor
+   * always names a live move, so for a while the answer to every hand was to
+   * fold it: twenty against a ten, at a cost of eight percent.
+   */
+  const offered = (a: Rank, b: Rank, holeCard: TableRules['holeCard']) => {
+    const r = { ...rules, surrender: 'EARLY' as const, holeCard };
+    let t = createTable(r, createRng('offer'), { seats: 1 });
+    const front = [card(a), card(13, H), card(b), card(7, H)];
+    t = { ...t, shoe: { ...t.shoe, cards: [...front, ...t.shoe.cards], size: t.shoe.size + 4 } };
+    const staked = setBet(t, 'A', dollars(10));
+    if (!staked.ok) throw new Error(staked.reason);
+    const dealt = deal(staked.table, createRng('offer'));
+    if (!dealt.ok) throw new Error(dealt.reason);
+    expect(dealt.table.phase).toBe('INSURANCE');
+    return dealt.table;
+  };
+
+  it('is taken with a hand worth folding and refused with one worth playing', () => {
+    for (const holeCard of ['PEEK', 'ENHC'] as const) {
+      expect(decide(offered(10, 6, holeCard), DEFAULT_BOT)?.action).toBe('SURRENDER');
+      expect(decide(offered(10, 12, holeCard), DEFAULT_BOT)?.action).toBe('STAND');
+      expect(decide(offered(5, 3, holeCard), DEFAULT_BOT)?.action).toBe('HIT');
+    }
   });
 });
 

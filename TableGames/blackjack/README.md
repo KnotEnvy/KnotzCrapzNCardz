@@ -198,7 +198,14 @@ src/lib/strategy/
   counting.ts       four counting systems and the index plays
   autoplay.ts       the bot — plays through the same functions the buttons do
 src/lib/store/      zustand; owns pacing, never owns rules
-src/components/     the felt, the cards, the chips, the panels
+src/lib/settleClock.ts  when a seat is settled, and where it is heard from
+src/components/     the panels, the dialogs, the button bar
+src/components/table/
+  layout.ts         every coordinate on the table, in both geometries
+  Bed.tsx           wood, leather, cloth and the lamp
+  Felt.tsx          the print
+  Surface.tsx       everything that moves
+  Fx.tsx            what the table does when a round settles
 ```
 
 The felt comes in two geometries rather than one that scales. A blackjack
@@ -206,8 +213,8 @@ table needs about 520 units of depth — dealer's cards, three printed lines,
 players' cards, circles, side-bet spots, nameplate — and a phone in landscape
 has around 290 pixels of height once the header and buttons have taken theirs.
 Scaling that shape left two thirds of the screen black, so the shallow
-geometry drops to one printed line, moves the nameplate into the header's
-territory and pulls the outside seats in from the rail. Both are the same set
+geometry drops to one printed line, leaves the nameplate to the header
+and pulls the outside seats in from the rail. Both are the same set
 of fields, so nothing downstream branches on which is in use.
 
 The engine is pure and the store is a metronome. Every money-moving call goes
@@ -219,7 +226,7 @@ second path into the state.
 ## Working on it
 
 ```bash
-pnpm test            # the fast suite — 183 tests, about two seconds
+pnpm test            # the fast suite — 228 tests, a few seconds
 pnpm run typecheck
 pnpm run lint        # zero errors, zero warnings; keep it that way
 pnpm run test:stats  # the long measurements: house edge, distributions, side bets

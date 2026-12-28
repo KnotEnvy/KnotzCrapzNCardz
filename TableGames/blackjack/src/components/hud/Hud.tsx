@@ -238,14 +238,7 @@ function CountPanel() {
   const edge = edgeAt(count.hiLo, estimateHouseEdge(table.rules));
 
   return (
-    <Panel
-      title="Count"
-      right={
-        <span className="text-[9px] text-pit-500" title={spec.note}>
-          BC {spec.bc.toFixed(2)}
-        </span>
-      }
-    >
+    <Panel title="Count">
       <Segmented
         value={system}
         onChange={(v) => setPref('countSystem', v)}
@@ -307,6 +300,7 @@ function CountPanel() {
         title="The game's edge, moved by half a percent per unit of Hi-Lo true count."
       />
       <Stat label="Suggested bet" value={`${betRamp(count.hiLo)} unit${betRamp(count.hiLo) === 1 ? '' : 's'}`} />
+      <Stat label="Betting correlation" value={spec.bc.toFixed(2)} title={spec.note} />
       {spec.sideCountAces ? (
         <Stat label="Aces seen" value={count.acesSeen} title="This system is ace-neutral; the side count is yours to keep." />
       ) : null}

@@ -850,6 +850,21 @@ export function legalActions(table: TableState): Record<Action, { allowed: boole
   };
 }
 
+/**
+ * What the focused hand will be able to do once the offers close.
+ *
+ * During the offers the only live move is an early surrender, so asking
+ * `legalActions` what to do there is asking a question with one answer. The
+ * advisor names a move the table will book, and that made it answer "surrender"
+ * to a twenty: the bot folded every hand it was dealt against a ten or an ace,
+ * at a cost of about eight percent, and the trainer marked the same fold
+ * correct. Whether to fold is a choice against playing the hand, so the hand's
+ * own moves have to be on the table when it is made.
+ */
+export function playableActions(table: TableState): ReturnType<typeof legalActions> {
+  return legalActions(table.phase === 'INSURANCE' ? { ...table, phase: 'PLAYER' } : table);
+}
+
 function mayStand(hand: Hand) {
   return hand.done ? { allowed: false, reason: 'This hand has finished.' } : { allowed: true };
 }

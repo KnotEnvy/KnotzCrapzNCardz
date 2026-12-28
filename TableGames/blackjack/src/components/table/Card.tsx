@@ -120,6 +120,7 @@ export function CardFan({
   holeDown = false,
   dealt = 0,
   size = 62,
+  from,
   className,
 }: {
   cards: readonly CardModel[];
@@ -129,6 +130,8 @@ export function CardFan({
   dealt?: number;
   /** Card width in pixels. */
   size?: number;
+  /** The mouth of the shoe, relative to this hand: where its cards fly in from. */
+  from?: { x: number; y: number };
   className?: string;
 }) {
   const overlap = cards.length <= 2 ? 0.42 : cards.length <= 4 ? 0.3 : 0.22;
@@ -138,7 +141,14 @@ export function CardFan({
   return (
     <div
       className={cn('relative', className)}
-      style={{ width, height: size / 0.6944, containerType: 'inline-size' }}
+      style={
+        {
+          width,
+          height: size / 0.6944,
+          containerType: 'inline-size',
+          ...(from ? { '--deal-x': `${from.x}px`, '--deal-y': `${from.y}px` } : null),
+        } as React.CSSProperties
+      }
     >
       {cards.map((card, i) => (
         <div
