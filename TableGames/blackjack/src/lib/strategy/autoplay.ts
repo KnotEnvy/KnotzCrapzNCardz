@@ -19,7 +19,7 @@ import {
   dealerPlayOut,
   double,
   hit,
-  legalActions,
+  playableActions,
   nextRound,
   seatOf,
   setBet,
@@ -82,7 +82,8 @@ export function decide(table: TableState, config: BotConfig): (Advice & { deviat
   const upcard = table.dealer.cards[0];
   if (!hand || !upcard) return null;
 
-  const legal = legalActions(table);
+  // Against playing the hand, even while the offers are open. See playableActions.
+  const legal = playableActions(table);
 
   if (!config.basic) {
     // The tourist: draw to seventeen, stand on anything above, never do
@@ -96,6 +97,10 @@ export function decide(table: TableState, config: BotConfig): (Advice & { deviat
   const base = advise(hand, upcard, legal, table.rules);
   if (!base) return null;
   if (!config.deviations) return base;
+  // The index numbers are for hitting against standing. Neither is what a hand
+  // worth folding is being weighed against, and a higher count only makes the
+  // fold more right.
+  if (base.action === 'SURRENDER') return base;
 
   const count = countTable(table, config.system);
   const v = handValue(hand.cards);

@@ -32,12 +32,15 @@ import {
   sndDeny,
   sndFlip,
   sndLose,
+  sndPush,
   sndPushResult,
   sndShuffle,
+  sndSweep,
   sndWin,
   sndWrong,
   setAudioEnabled,
 } from '@/lib/audio';
+import { dealPans, seatPan, seatSweepDelay } from '@/lib/settleClock';
 import { settle } from '@/lib/engine/resolve';
 import { createRng, randomSeed, type Rng } from '@/lib/engine/rng';
 import { DEFAULT_PRESET, defaultRules, estimateHouseEdge, presetById } from '@/lib/engine/rules';
@@ -53,6 +56,7 @@ import {
   legalActions,
   abandonRound,
   nextRound,
+  playableActions,
   rebet as rebetTable,
   recordDecision,
   rebuy as rebuySeat,
@@ -107,6 +111,11 @@ const TIMING = {
 } as const;
 
 export type Speed = 'RELAXED' | 'NORMAL' | 'FAST';
+
+/** A seat's place in the stereo field, by its place at the table. */
+function panOf(table: TableState, seat: SeatId | undefined): number {
+  return seatPan(table.seats.findIndex((s) => s.id === seat));
+}
 
 const SPEED_SCALE: Record<Speed, number> = { RELAXED: 1.5, NORMAL: 1, FAST: 0.35 };
 
@@ -412,7 +421,7 @@ export const useGame = create<GameStore>()(
         const { table, settlements } = settle(t, trueCount);
 
         set({ table, settlements });
-        scoreSounds(settlements, sound);
+        scoreSounds(table, settlements, sound);
 
         later(() => {
           const cleared = nextRound(get().table);
@@ -493,7 +502,7 @@ export const useGame = create<GameStore>()(
           const { table, prefs } = get();
           const seat = seatOf(table, seatId);
           const next = seat.pendingBet + prefs.chip;
-          if (apply(setBetIn(table, seatId, next))) sound(sndChip, 0, 1);
+          if (apply(setBetIn(table, seatId, next))) sound(sndChip, 0, 1, panOf(table, seatId));
         },
 
         addSideChip(seatId, kind) {
@@ -501,7 +510,7 @@ export const useGame = create<GameStore>()(
           const { table, prefs } = get();
           const seat = seatOf(table, seatId);
           const current = seat.pendingSideBets.find((sb) => sb.kind === kind)?.amount ?? 0;
-          if (apply(setSideBetIn(table, seatId, kind, current + prefs.chip))) sound(sndChip, 0, 1);
+          if (apply(setSideBetIn(table, seatId, kind, current + prefs.chip))) sound(sndChip, 0, 1, panOf(table, seatId));
         },
 
         setBet(seatId, cents) {
@@ -514,12 +523,15 @@ export const useGame = create<GameStore>()(
 
         rebet() {
           const { table, lastBets } = get();
-          if (apply(rebetTable(table, lastBets))) sound(sndChip, 0, 2);
+          apply(rebetTable(table, lastBets), (t) => {
+            // Each seat's chips go down at that seat, left to right.
+            t.seats.filter((s) => s.pendingBet > 0).forEach((s, i) => sound(sndChip, i * 0.07, 2, panOf(t, s.id)));
+          });
         },
 
         rebuy(seatId, cents) {
           if (apply(rebuySeat(get().table, seatId, cents))) {
-            sound(sndChip, 0, 3);
+            sound(sndChip, 0, 3, panOf(get().table, seatId));
             get().toast('Rebuy.', 'ok');
           }
         },
@@ -580,8 +592,10 @@ export const useGame = create<GameStore>()(
             set({ lastBets: bets, settlements: [], busy: true });
             if (shuffling) sound(sndShuffle, 0);
             const offset = shuffling ? 0.7 : 0;
-            const cards = t.seats.filter((s) => s.hands.length > 0).length * 2 + t.dealer.cards.length;
-            for (let i = 0; i < cards; i++) sound(sndCard, offset + i * 0.14, 0.4 + (i % 3) * 0.12);
+            const seatsIn = t.seats.flatMap((s, i) => (s.hands.length > 0 ? [i] : []));
+            const pans = dealPans(seatsIn, t.dealer.cards.length);
+            const cards = pans.length;
+            pans.forEach((pan, i) => sound(sndCard, offset + i * 0.14, 0.4 + (i % 3) * 0.12, pan));
 
             // A natural anywhere on the felt is worth hearing immediately.
             const naturals = t.seats.filter((s) => s.hands[0]?.done && s.hands[0]?.cards.length === 2);
@@ -679,7 +693,7 @@ export const useGame = create<GameStore>()(
             const seat = seatOf(table, table.focus.seat);
             const hand = seat.hands[table.focus.hand];
             const up = table.dealer.cards[0];
-            const best = advise(hand, up, legalActions(table), table.rules);
+            const best = advise(hand, up, playableActions(table), table.rules);
             if (best && hand && up) {
               const correct = best.action === action;
               const grade: Grade = {
@@ -714,17 +728,18 @@ export const useGame = create<GameStore>()(
           if (!apply(res)) return;
 
           const after = get().table;
-          if (action === 'DOUBLE') sound(sndChip, 0, 2);
+          const pan = panOf(table, table.focus?.seat);
+          if (action === 'DOUBLE') sound(sndChip, 0, 2, pan);
           if (action === 'SPLIT') {
-            sound(sndChip, 0, 2);
-            sound(sndCard, 0.18, 0.6);
-            sound(sndCard, 0.34, 0.6);
+            sound(sndChip, 0, 2, pan);
+            sound(sndCard, 0.18, 0.6, pan);
+            sound(sndCard, 0.34, 0.6, pan);
           }
           if (action === 'HIT' || action === 'DOUBLE') {
             const focusSeat = table.focus ? seatOf(after, table.focus.seat) : null;
             const hand = focusSeat?.hands[table.focus!.hand];
-            if (hand && hand.cards.length > cardsBefore) sound(sndCard, 0, 0.75);
-            if (hand?.outcome === 'BUST') sound(sndBust, 0.22);
+            if (hand && hand.cards.length > cardsBefore) sound(sndCard, 0, 0.75, pan);
+            if (hand?.outcome === 'BUST') sound(sndBust, 0.22, pan);
           }
           if (action === 'STAND') sound(sndClick, 0);
 
@@ -737,7 +752,7 @@ export const useGame = create<GameStore>()(
         },
 
         takeInsurance(seatId, cents) {
-          if (apply(takeInsuranceIn(get().table, seatId, cents))) sound(sndChip, 0, 1);
+          if (apply(takeInsuranceIn(get().table, seatId, cents))) sound(sndChip, 0, 1, panOf(get().table, seatId));
         },
 
         declineInsurance() {
@@ -749,7 +764,7 @@ export const useGame = create<GameStore>()(
 
         takeEvenMoney(seatId) {
           if (apply(takeEvenMoneyIn(get().table, seatId))) {
-            sound(sndChip, 0, 1);
+            sound(sndChip, 0, 1, panOf(get().table, seatId));
             get().declineInsurance();
           }
         },
@@ -953,11 +968,17 @@ export const useGame = create<GameStore>()(
 /**
  * Score the end of a round.
  *
- * One sound per outcome would be a pile-up on a four-hand split, so this picks
- * the loudest thing that happened and plays that: a blackjack beats a win,
- * a win beats a push, and a table that lost everything gets the sweep once.
+ * One sting for the whole table, because one per outcome would be a pile-up on
+ * a four-hand split: a blackjack beats a win, a win beats a push, and a table
+ * that lost everything gets the low note once.
+ *
+ * Then the chips, seat by seat, each from where that seat is sitting. A dealer
+ * clears a seat's losers in one movement of the hand, so it is one sweep and
+ * one push to a seat however many bets it had. Both are timed off the clock the
+ * felt moves the chips by.
  */
 function scoreSounds(
+  table: TableState,
   settlements: readonly Settlement[],
   sound: <A extends unknown[]>(fn: (...args: A) => void, ...args: A) => void,
 ): void {
@@ -966,14 +987,18 @@ function scoreSounds(
   const blackjack = main.some((s) => s.label === 'Blackjack' && s.net > 0);
   const won = main.some((s) => s.net > 0);
   const pushed = main.some((s) => s.net === 0);
-  const bigSide = settlements.some((s) => s.kind === 'SIDE' && s.net > 0);
 
   if (blackjack) sound(sndBlackjack, 0.1);
   else if (won) sound(sndWin, 0.1);
   else if (pushed) sound(sndPushResult, 0.1);
   else sound(sndLose, 0.1);
 
-  if (bigSide && !blackjack) sound(sndChip, 0.5, 3);
+  table.seats.forEach((seat, i) => {
+    const own = settlements.filter((s) => s.seat === seat.id);
+    const at = seatSweepDelay(i) / 1000;
+    if (own.some((s) => s.net < 0)) sound(sndSweep, at, seatPan(i));
+    if (own.some((s) => s.net > 0)) sound(sndPush, at + 0.06, seatPan(i));
+  });
 }
 
 /* ------------------------------------------------------------------ *

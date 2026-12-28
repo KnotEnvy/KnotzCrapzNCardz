@@ -13,6 +13,7 @@ import { Button, Meter, Modal, MoneyInput, Panel, Segmented, Stat, Toggle, cn } 
 import { dollars, fmt } from '@/lib/engine/money';
 import {
   RULE_PRESETS,
+  effectiveSurrender,
   estimateHouseEdge,
   matchingPreset,
   ruleEffects,
@@ -233,6 +234,12 @@ function SetupBody({ onClose }: { onClose: () => void }) {
                 ]}
               />
             </div>
+            {effectiveSurrender(draft) !== draft.surrender ? (
+              <p className="pb-1 text-[10px] leading-tight text-pit-400">
+                With no hole card there is no peek to wait for, so late surrender is worth what early
+                surrender is. The price and the chart both say so.
+              </p>
+            ) : null}
             <Toggle
               checked={draft.holeCard === 'PEEK'}
               onChange={(v) => set('holeCard', v ? 'PEEK' : 'ENHC')}

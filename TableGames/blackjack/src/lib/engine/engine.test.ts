@@ -769,6 +769,43 @@ describe('no hole card', () => {
     expect(settled.dealer.cards.map((c) => c.rank)).toEqual([14, 13]);
     expect(settled.seats[0].hands[0].net).toBe(-dollars(20));
   });
+
+  /*
+   * Late surrender with no hole card, played against a dealer who then turns
+   * over a natural. At a table that peeks this hand is over before the player
+   * can fold it; here half the bet comes home, exactly as early surrender
+   * would bring it. That is why the two are priced alike.
+   */
+  it('settles late surrender as early surrender, against a natural and without', () => {
+    const cards = (hole: Rank): Array<[Rank, Suit]> => [[10, S], [14, H], [6, D], [hole, C], [10, D]];
+
+    for (const hole of [13, 7] as const) {
+      const nets = (['LATE', 'EARLY'] as const).map((rule) => {
+        let t = bet(withCards(cards(hole), { surrender: rule, holeCard: 'ENHC', insurance: false }), dollars(10));
+        t = must(deal(t, rng()));
+        // Early surrender is offered before play, late surrender during it.
+        expect(t.phase).toBe(rule === 'EARLY' ? 'INSURANCE' : 'PLAYER');
+        t = must(surrender(t));
+        if (t.phase === 'INSURANCE') t = must(closeOffers(t));
+        t = dealerPlayOut(t);
+        const { table: settled } = settle(t);
+        expect(settled.dealer.outcome === 'BLACKJACK').toBe(hole === 13);
+        return settled.seats[0].hands[0].net;
+      });
+      expect(nets).toEqual([-dollars(5), -dollars(5)]);
+    }
+  });
+
+  it('prices late surrender as early surrender, and only without a hole card', () => {
+    const base = defaultRules();
+    const edge = (surrender: TableRules['surrender'], holeCard: TableRules['holeCard']) =>
+      estimateHouseEdge({ ...base, surrender, holeCard });
+
+    expect(edge('LATE', 'ENHC')).toBeCloseTo(edge('EARLY', 'ENHC'), 9);
+    expect(edge('NONE', 'ENHC') - edge('LATE', 'ENHC')).toBeCloseTo(0.63, 9);
+    // The ordinary table is untouched.
+    expect(edge('NONE', 'PEEK') - edge('LATE', 'PEEK')).toBeCloseTo(0.08, 9);
+  });
 });
 
 /* ------------------------------------------------------------------ *

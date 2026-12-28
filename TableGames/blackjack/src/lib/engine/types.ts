@@ -108,6 +108,9 @@ export type DoubleRule = 'ANY2' | '9-11' | '10-11';
  * checked for blackjack, so a dealer natural takes the whole bet first.
  * `EARLY` lets you fold *before* the check, which is worth about 0.6% and is
  * why almost no casino offers it any more.
+ *
+ * The two are one rule where the dealer takes no hole card, because there is
+ * no check for `LATE` to come after. See `effectiveSurrender` in rules.ts.
  */
 export type SurrenderRule = 'NONE' | 'LATE' | 'EARLY';
 

@@ -40,6 +40,7 @@
  */
 
 import { handValue, isPair } from '@/lib/engine/hand';
+import { effectiveSurrender } from '@/lib/engine/rules';
 import type { Card, Hand, TableRules } from '@/lib/engine/types';
 import { rankValue } from '@/lib/engine/types';
 import type { Action } from '@/lib/engine/types';
@@ -254,7 +255,10 @@ const EARLY_SURRENDER: Array<[('hard' | 'soft' | 'pair'), number, number, Code]>
   ['hard', 14, 11, 'R'],
   ['hard', 15, 11, 'R'],
   ['hard', 16, 11, 'R'],
-  ['hard', 17, 11, 'R'],
+  // `Rs`, as on the late chart at H17. This read `R`, whose fallback is a hit,
+  // so a seventeen that could no longer fold — three cards, or a split hand —
+  // was told to draw.
+  ['hard', 17, 11, 'Rs'],
   // Against a ten: three cells, of which the late chart already surrenders two.
   ['hard', 14, 10, 'R'],
   ['hard', 15, 10, 'R'],
@@ -272,6 +276,18 @@ const EARLY_SURRENDER: Array<[('hard' | 'soft' | 'pair'), number, number, Code]>
   ['pair', 8, 11, 'Rp'], // eight-eight, a hard sixteen — split if it cannot fold
   ['pair', 7, 10, 'R'],
   ['pair', 8, 10, 'Rp'],
+];
+
+/**
+ * And where the dealer takes no hole card, the fallback is not to split.
+ *
+ * `Rp` says "split if it cannot fold". The no-hole-card chart does not split
+ * eights into a ten or an ace, so an eight-eight that arrives on a split hand,
+ * where surrender is closed, has to fall back to that chart's own play.
+ */
+const EARLY_SURRENDER_ENHC: typeof EARLY_SURRENDER = [
+  ['pair', 8, 10, 'R'],
+  ['pair', 8, 11, 'R'],
 ];
 
 /* ------------------------------------------------------------------ *
@@ -358,8 +374,14 @@ export function chartFor(rules: TableRules): Chart {
    * split into a shoe that might hold a natural, do not split at one deck —
    * and surrendering commits no chips at all. A rule about how to play a hand
    * cannot outrank the decision not to play it.
+   *
+   * `effectiveSurrender`, not `rules.surrender`: with no hole card there is no
+   * peek for late surrender to come after, and it is the same bet.
    */
-  if (rules.surrender === 'EARLY') apply(EARLY_SURRENDER);
+  if (effectiveSurrender(rules) === 'EARLY') {
+    apply(EARLY_SURRENDER);
+    if (rules.holeCard === 'ENHC') apply(EARLY_SURRENDER_ENHC);
+  }
 
   const chart = restrict({ hard, soft, pairs }, rules);
   chartCache.set(key, chart);

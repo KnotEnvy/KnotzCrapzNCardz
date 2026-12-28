@@ -177,37 +177,64 @@ export function Stat({
   title?: string;
 }) {
   /*
-   * The explanation is spoken as well as hovered.
+   * Where a stat needs explaining, its label is a button that prints the
+   * explanation underneath.
    *
-   * `title` on a bare `<div>` is a mouse-only affordance: no tab stop, no
-   * touch, nothing for a screen reader. For most of this panel that would be
-   * a nicety, but for five of these stats the tooltip is the *only* place the
-   * number is explained at all — what "Measured edge" is measured against,
-   * that the house edge is an estimate to a tenth of a point, what the bare
-   * string "BC 0.97" means. This project has now spent four rounds of review
-   * finding the same class of defect in one component at a time, so: the text
-   * stays as `title` for the hover and is repeated to assistive technology,
-   * where before it reached nobody.
+   * It used to be a `title`, which reaches a mouse and nothing else, and then a
+   * `title` plus hidden text, which reached a screen reader too. A touch player
+   * and a sighted keyboard player still had no way to it, and for these stats
+   * it is the only place the number is explained at all. The note is one
+   * element in both states, hidden visually rather than removed when closed, so
+   * assistive technology is described the same thing whether or not it is open.
    *
-   * Not a tab stop. Adding one per stat would put a dozen stops through a
-   * read-only panel between the player and the buttons they actually need.
+   * It does cost a tab stop, which this comment used to argue against on the
+   * grounds that there would be a dozen. Only the rows with something to say
+   * have one, and that is three with the panel as it opens.
    */
+  const id = React.useId();
+  const [open, setOpen] = React.useState(false);
+
   return (
-    <div className="flex items-baseline justify-between gap-3 py-0.5" title={title}>
-      <span className="truncate text-[11px] text-pit-400">
-        {label}
-        {title ? <span className="sr-only">. {title}</span> : null}
-      </span>
-      <span
-        className={cn(
-          'font-mono text-xs tabular-nums',
-          tone === 'good' && 'text-win',
-          tone === 'bad' && 'text-lose',
-          !tone && 'text-pit-100',
+    <div className="py-0.5" title={open ? undefined : title}>
+      <div className="flex items-baseline justify-between gap-3">
+        {title ? (
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            aria-describedby={id}
+            className="stat-hint flex min-w-0 items-baseline gap-1 rounded-sm text-left text-[11px] text-pit-400 hover:text-pit-200"
+          >
+            <span className="truncate">{label}</span>
+            <span
+              aria-hidden
+              className={cn(
+                'inline-flex h-3 w-3 shrink-0 items-center justify-center self-center rounded-full border text-[8px] leading-none font-semibold',
+                open ? 'border-brass-400 bg-brass-400 text-pit-950' : 'border-white/25 text-pit-300',
+              )}
+            >
+              i
+            </span>
+          </button>
+        ) : (
+          <span className="truncate text-[11px] text-pit-400">{label}</span>
         )}
-      >
-        {value}
-      </span>
+        <span
+          className={cn(
+            'font-mono text-xs tabular-nums',
+            tone === 'good' && 'text-win',
+            tone === 'bad' && 'text-lose',
+            !tone && 'text-pit-100',
+          )}
+        >
+          {value}
+        </span>
+      </div>
+      {title ? (
+        <p id={id} className={open ? 'mt-0.5 mb-1 border-l border-brass-500/40 pl-2 text-[10px] leading-snug text-pit-300' : 'sr-only'}>
+          {title}
+        </p>
+      ) : null}
     </div>
   );
 }

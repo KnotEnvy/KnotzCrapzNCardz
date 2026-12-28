@@ -76,20 +76,6 @@
   --color-side-bust: #e2604c;
   --color-side-sevens: #5fc9a4;
 
-  /* Chip colours follow the standard casino denominations. */
-  --chip-1: #f4f4f2;
-  --chip-1-edge: #b9b9b4;
-  --chip-5: #c8102e;
-  --chip-5-edge: #7d0a1d;
-  --chip-25: #1f8a4c;
-  --chip-25-edge: #115c33;
-  --chip-100: #16181d;
-  --chip-100-edge: #000;
-  --chip-500: #6d28d9;
-  --chip-500-edge: #431a94;
-  --chip-1000: #c9a227;
-  --chip-1000-edge: #82691a;
-
   /* A playing card is 2.5 x 3.5 inches. Every card on screen is that ratio. */
   --card-ratio: 0.6944;
 }
@@ -189,9 +175,12 @@ body {
   border-radius: 6%;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
+  /* The contact edge where the card touches the cloth, then the soft pool the
+     lamp throws under it. Both are the cloth's own green gone dark: a neutral
+     black shadow on an emerald table reads as a hole cut in it. */
   box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.5),
-    0 6px 14px -6px rgba(0, 0, 0, 0.75);
+    0 1px 2px rgba(1, 18, 14, 0.6),
+    0 7px 15px -6px rgba(0, 16, 12, 0.88);
 }
 
 .card3d__face {
@@ -199,6 +188,24 @@ body {
   background-size: cover;
   background-position: center;
   border: 1px solid rgba(0, 0, 0, 0.18);
+}
+
+/*
+ * Varnish.
+ *
+ * One soft band of the room reflected off the coating, from the corner nearest
+ * the lamp. Under a fifth of full white: it lies over the pips, and anything
+ * stronger washes them out.
+ */
+.card3d__face::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    linear-gradient(147deg, rgba(255, 255, 255, 0.19) 0%, rgba(255, 255, 255, 0.05) 26%, transparent 45%),
+    linear-gradient(0deg, rgba(10, 40, 32, 0.07), transparent 30%);
 }
 
 /*
@@ -247,47 +254,97 @@ body {
  * Chips
  * ------------------------------------------------------------------ */
 
-.chip {
-  border-radius: 9999px;
-  background:
-    radial-gradient(circle at 50% 38%, rgba(255, 255, 255, 0.35), transparent 45%),
-    var(--chip-face);
-  box-shadow:
-    0 0 0 2px var(--chip-edge) inset,
-    0 0 0 5px color-mix(in srgb, var(--chip-face) 80%, #000) inset,
-    0 2px 5px rgba(0, 0, 0, 0.55);
-  /* The eight dashes around a clay chip's rim, drawn with a conic gradient
-     rather than eight elements. */
-  position: relative;
+/* The chips are SVG, drawn in `Chip.tsx`. What is left here is the shadow one
+   throws on the page, and how it arrives and leaves. */
+.chip-face {
+  overflow: visible;
+  filter: drop-shadow(0 1.5px 2px rgba(0, 0, 0, 0.55));
 }
 
-.chip::before {
+.chip-face--on {
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 4px rgba(240, 212, 132, 0.5));
+}
+
+/* A chip being put down. Short, and landing slightly hard, because that is what
+   clay does: one that floats down reads as a balloon. */
+@keyframes chip-drop {
+  0% {
+    transform: translateY(-20px) scale(1.16);
+    opacity: 0;
+  }
+  45% {
+    opacity: 1;
+  }
+  72% {
+    transform: translateY(1.5px) scale(0.97);
+  }
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+.chip-drop {
+  animation: chip-drop 210ms cubic-bezier(0.4, 0.7, 0.45, 1) backwards;
+}
+
+/*
+ * A losing bet being taken.
+ *
+ * It goes on the beat the raked chip appears in the air above it, so the two
+ * read as one chip. `forwards` and not `both`: until the delay is up the chips
+ * are simply themselves, sitting there until the dealer reaches them.
+ */
+@keyframes chip-swept {
+  to {
+    opacity: 0;
+    transform: translateY(-5px) scale(0.84);
+  }
+}
+
+.chip-swept {
+  animation: chip-swept 140ms ease-in forwards;
+  animation-delay: var(--sweep-delay, 0ms);
+}
+
+/* ------------------------------------------------------------------ *
+ * Places to put a chip
+ *
+ * The glow is light on the cloth inside the printed shape, not a border round
+ * the control. Focus gets the same glow, under the brass ring every focused
+ * control has.
+ * ------------------------------------------------------------------ */
+
+.bet-spot,
+.sidebet-box {
+  --spot-ink: var(--color-brass-400);
+}
+
+.bet-spot::before,
+.sidebet-box::before {
   content: '';
   position: absolute;
-  inset: 1px;
-  border-radius: 9999px;
-  background: conic-gradient(
-    from 0deg,
-    var(--chip-edge) 0 6deg,
-    transparent 6deg 39deg,
-    var(--chip-edge) 39deg 45deg,
-    transparent 45deg 84deg,
-    var(--chip-edge) 84deg 90deg,
-    transparent 90deg 129deg,
-    var(--chip-edge) 129deg 135deg,
-    transparent 135deg 174deg,
-    var(--chip-edge) 174deg 180deg,
-    transparent 180deg 219deg,
-    var(--chip-edge) 219deg 225deg,
-    transparent 225deg 264deg,
-    var(--chip-edge) 264deg 270deg,
-    transparent 270deg 309deg,
-    var(--chip-edge) 309deg 315deg,
-    transparent 315deg 354deg,
-    var(--chip-edge) 354deg 360deg
-  );
-  -webkit-mask: radial-gradient(circle, transparent 62%, #000 63%);
-  mask: radial-gradient(circle, transparent 62%, #000 63%);
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle, color-mix(in srgb, var(--spot-ink) 8%, transparent) 30%, color-mix(in srgb, var(--spot-ink) 34%, transparent) 100%);
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--spot-ink) 80%, transparent),
+    0 0 16px color-mix(in srgb, var(--spot-ink) 45%, transparent);
+  transition: opacity 140ms ease-out;
+}
+
+.bet-spot:enabled:hover::before,
+.bet-spot:enabled:focus-visible::before,
+.sidebet-box:enabled:hover::before,
+.sidebet-box:enabled:focus-visible::before {
+  opacity: 1;
+}
+
+.bet-spot:enabled:active::before,
+.sidebet-box:enabled:active::before {
+  opacity: 0.55;
 }
 
 /* ------------------------------------------------------------------ *
@@ -366,7 +423,8 @@ body {
 }
 
 .settle-chip {
-  animation: rise-fade 2400ms ease-out forwards;
+  /* `both`, so a seat's figure waits for the dealer to reach that seat. */
+  animation: rise-fade 2400ms ease-out both;
 }
 
 @keyframes sweep-in {
@@ -384,20 +442,373 @@ body {
   animation: sweep-in 220ms ease-out backwards;
 }
 
+/* ------------------------------------------------------------------ *
+ * The table reacting
+ *
+ * Every effect `Fx.tsx` plays is a keyframe here, driven by custom properties
+ * it sets per element. Two conventions run through them. The fill is always
+ * `backwards` or `both`, so an effect with a delay holds its first frame rather
+ * than flashing at full strength and then starting. And they animate `translate`
+ * and `scale` rather than `transform`, so an element can be centred and moved
+ * at once without one replacing the other.
+ * ------------------------------------------------------------------ */
+
+/* The expensive layer: three turbulence filters. Its own surface, so nothing
+   drawn over it ever makes the browser paint it again. */
+.table-bed {
+  will-change: transform;
+}
+
+/* Not consciously visible, and the difference between a table and a paused
+   screenshot of one. */
+@keyframes lamp-sway {
+  0%,
+  100% {
+    transform: translateX(-0.9%);
+    opacity: 0.86;
+  }
+  50% {
+    transform: translateX(0.9%);
+    opacity: 1;
+  }
+}
+
+.lamp-sway {
+  animation: lamp-sway 19s ease-in-out infinite;
+}
+
+@keyframes fx-flash-win {
+  0% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  46% {
+    opacity: 0.82;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.fx-flash-win {
+  animation: fx-flash-win 1.3s ease-out both;
+  animation-delay: var(--fx-delay, 0ms);
+}
+
+@keyframes fx-flash-lose {
+  0% {
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  60% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.fx-flash-lose {
+  animation: fx-flash-lose 0.62s ease-in both;
+  animation-delay: var(--fx-delay, 0ms);
+}
+
+@keyframes fx-drain {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: 1;
+  }
+}
+
+.fx-drain {
+  stroke-dasharray: 1;
+  animation: fx-drain 0.62s cubic-bezier(0.6, 0, 0.9, 0.6) both;
+  animation-delay: var(--fx-delay, 0ms);
+}
+
+@keyframes fx-wash {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.fx-wash {
+  animation: fx-wash 1.4s ease-out both;
+}
+
+/* A stack is drawn about its own centre, wherever it has got to. */
+.fx-chip {
+  translate: -50% -50%;
+}
+
+/*
+ * A payoff, tossed. Two elements because an arc is two eases: across carries
+ * straight through while up and over rises and falls. Quick enough that the
+ * third seat is paid inside the shortest settlement the fast speed allows.
+ */
+@keyframes fx-toss {
+  0% {
+    translate: 0 0;
+    opacity: 0;
+  }
+  14% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    translate: var(--fx-dx) 0;
+    opacity: var(--fx-land, 0);
+  }
+}
+
+.fx-toss {
+  animation: fx-toss 540ms cubic-bezier(0.35, 0.1, 0.3, 1) both;
+  animation-delay: var(--fx-delay, 0ms);
+}
+
+/* Set down beside the bet and left there. */
+.fx-toss--rests {
+  --fx-land: 1;
+}
+
+@keyframes fx-toss-lift {
+  0% {
+    translate: 0 0;
+    scale: 0.7;
+  }
+  40% {
+    translate: 0 calc(var(--fx-dy) * 0.3 - 16px);
+    scale: 1.2;
+  }
+  88% {
+    translate: 0 var(--fx-dy);
+    scale: 0.96;
+  }
+  100% {
+    translate: 0 var(--fx-dy);
+    scale: 1;
+  }
+}
+
+.fx-toss__lift {
+  animation: fx-toss-lift 540ms cubic-bezier(0.3, 0.55, 0.35, 1) both;
+  animation-delay: var(--fx-delay, 0ms);
+}
+
+/* A loss, raked: flat across the cloth and gone into the tray. */
+@keyframes fx-rake {
+  0% {
+    translate: 0 0;
+    scale: 1;
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 0.95;
+  }
+  100% {
+    translate: var(--fx-dx) var(--fx-dy);
+    scale: 0.62;
+    opacity: 0;
+  }
+}
+
+.fx-rake {
+  animation: fx-rake 560ms cubic-bezier(0.45, 0, 0.65, 0.6) both;
+  animation-delay: var(--fx-delay, 0ms);
+}
+
+@keyframes fx-burst-core {
+  0% {
+    scale: 0.25;
+    opacity: 0;
+  }
+  20% {
+    scale: 1;
+    opacity: 0.85;
+  }
+  100% {
+    scale: 2.1;
+    opacity: 0;
+  }
+}
+
+.fx-burst-core {
+  width: 84px;
+  height: 84px;
+  /* Centred by margin. `scale` applies outside `transform`, so a translate
+     there grows with the ring and walks it off the hand. */
+  margin: -42px;
+  border-radius: 9999px;
+  /* The hot part stays small. A wide soft ball at low opacity is a lens flare;
+     what reads as a burst is the rings leaving it. */
+  background: radial-gradient(circle, #fff 0%, #ffe9a3 21%, transparent 56%);
+  animation: fx-burst-core 820ms ease-out both;
+  animation-delay: var(--fx-delay, 0ms);
+}
+
+@keyframes fx-burst-ring {
+  0% {
+    scale: 0.3;
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.85;
+  }
+  100% {
+    scale: 3.1;
+    opacity: 0;
+  }
+}
+
+.fx-burst-ring {
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  border: 2px solid #ffe9a3;
+  margin: -22px;
+  animation: fx-burst-ring 950ms ease-out both;
+  animation-delay: var(--fx-delay, 0ms);
+}
+
+@keyframes fx-burst-spark {
+  0% {
+    translate: 10px 0;
+    scale: 0.4 1;
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    translate: var(--fx-reach) 0;
+    scale: 0.2 1;
+    opacity: 0;
+  }
+}
+
+.fx-burst-spark {
+  position: absolute;
+  top: -1.4px;
+  width: 13px;
+  height: 2.8px;
+  border-radius: 2px;
+  background: #ffe9a3;
+  animation: fx-burst-spark 720ms ease-out both;
+  animation-delay: var(--fx-delay, 0ms);
+}
+
+@keyframes fx-burst-label {
+  0% {
+    opacity: 0;
+    translate: -50% 8px;
+    scale: 0.86;
+  }
+  14% {
+    opacity: 1;
+    translate: -50% 0;
+    scale: 1;
+  }
+  76% {
+    opacity: 1;
+    translate: -50% 0;
+  }
+  100% {
+    opacity: 0;
+    translate: -50% 0;
+  }
+}
+
+/* The same announcement, standing still. */
+@keyframes fx-fade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  14%,
+  76% {
+    opacity: 1;
+  }
+}
+
+.fx-burst-label {
+  top: -12px;
+  left: 0;
+  translate: -50% 0;
+  white-space: nowrap;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 233, 163, 0.85);
+  background: rgba(8, 14, 10, 0.88);
+  padding: 2px 11px;
+  font-family: var(--font-display);
+  font-size: 13px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #fff1c2;
+  box-shadow: 0 0 16px rgba(242, 193, 78, 0.5);
+  animation: fx-burst-label 1700ms ease-out both;
+  animation-delay: var(--fx-delay, 0ms);
+}
+
 /*
  * Everything above is decoration on top of a game that is fully playable
  * without it. A player who has asked their operating system to stop moving
- * things gets the game and not the motion — cards appear where they land,
- * settlements are read rather than watched.
+ * things gets the game and not the motion.
+ *
+ * It splits three ways rather than being switched off together, because these
+ * are not all the same kind of thing.
  */
 @media (prefers-reduced-motion: reduce) {
+  /* Motion that decorates something already on screen: stop it where it is. */
   .card3d__inner,
   .card-dealt,
   .focus-ring,
   .settle-chip,
-  .sweep-in {
+  .sweep-in,
+  .chip-drop,
+  .lamp-sway,
+  .fx-drain {
     animation: none !important;
     transition: none !important;
+  }
+
+  /* Motion that is the whole effect: a chip in flight and a burst are nothing
+     but travel, so they go. The figure on each hand and the light in each
+     circle already say what they were saying. */
+  .fx-toss,
+  .fx-rake,
+  .fx-burst-core,
+  .fx-burst-ring,
+  .fx-burst-spark {
+    display: none !important;
+  }
+
+  /* Information carried as light: kept. The circle flashes and the wash are
+     opacity alone and already satisfy the request, so they are not listed. The
+     label keeps its fade and loses its rise, and a losing bet still leaves the
+     circle, because that is the table telling you it is gone. */
+  .fx-burst-label {
+    animation-name: fx-fade !important;
+  }
+
+  .chip-swept {
+    animation-duration: 1ms !important;
   }
 }
 
@@ -427,7 +838,7 @@ body {
 /* ------------------------------------------------------------------ *
  * Touch
  *
- * The side-bet circles are 33x30 on the felt, which is right for the layout
+ * The side-bet circles are 36x34 on the felt, which is right for the layout
  * and far under a finger. A coarse pointer gets a transparent hit area padded
  * out to 44px around each one, without moving anything that is drawn — the
  * felt's spacing is what keeps six of them clear of the next seat, and
@@ -435,6 +846,18 @@ body {
  * ------------------------------------------------------------------ */
 
 @media (pointer: coarse) {
+  /* The rows are 20px apart and only the explained ones answer a tap, so the
+     target can reach over its neighbours. */
+  .stat-hint {
+    position: relative;
+  }
+
+  .stat-hint::after {
+    content: '';
+    position: absolute;
+    inset: -10px -12px;
+  }
+
   .sidebet-box::after {
     content: '';
     position: absolute;

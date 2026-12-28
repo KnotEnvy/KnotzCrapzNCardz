@@ -27,6 +27,10 @@
  *    an interval rather than a tune. A blackjack table is card stock, clay and
  *    a dealer's voice. An arpeggio reads as a slot machine, which is the one
  *    thing this room is not.
+ *
+ * 4. Everything that happens at a seat is heard from that seat. A voice takes a
+ *    `pan` in [-1, 1] and `settleClock.ts` says which is whose. The stings stay
+ *    in the middle: they are the table's, not a chair's.
  */
 
 /* ------------------------------------------------------------------ *
@@ -115,6 +119,42 @@ function ready(): { ctx: AudioContext; bus: GainNode } | null {
   return { ctx, bus };
 }
 
+/**
+ * Where a voice joins the mix: the bus, by way of a panner if it is off centre.
+ *
+ * `createStereoPanner` is missing from older Safari and from a few embedded
+ * WebViews. There the voice goes straight to the bus and the table is mono,
+ * which is what it always was.
+ */
+function output(a: { ctx: AudioContext; bus: GainNode }, pan: number): AudioNode {
+  if (pan === 0 || !Number.isFinite(pan) || typeof a.ctx.createStereoPanner !== 'function') return a.bus;
+  const p = a.ctx.createStereoPanner();
+  p.pan.value = Math.max(-1, Math.min(1, pan));
+  p.connect(a.bus);
+  return p;
+}
+
+/**
+ * A few cents of detune, as a frequency multiplier, never close to the last.
+ *
+ * Nobody lays two cards down identically. Plain random noise does not quite do
+ * it, because every so often two in a row land on the same pitch and the ear
+ * hears a machine: so each is pushed at least a quarter of the range away from
+ * the one before.
+ */
+function detuner(cents: number): () => number {
+  let last = 0;
+  return () => {
+    const step = cents * (0.5 + Math.random());
+    // Walk from the last value and wrap, so any distance is still in range.
+    last = ((last + cents + step) % (cents * 2)) - cents;
+    return 2 ** (last / 1200);
+  };
+}
+
+const cardDetune = detuner(70);
+const chipDetune = detuner(45);
+
 /* ------------------------------------------------------------------ *
  * Voices
  * ------------------------------------------------------------------ */
@@ -128,6 +168,7 @@ interface NoiseOpts {
   attack?: number;
   decay?: number;
   type?: BiquadFilterType;
+  pan?: number;
 }
 
 function noise({
@@ -138,6 +179,7 @@ function noise({
   attack = 0.002,
   decay = 0.08,
   type = 'bandpass',
+  pan = 0,
 }: NoiseOpts): void {
   const a = ready();
   if (!a || !noiseBuffer) return;
@@ -161,7 +203,7 @@ function noise({
 
   src.connect(filter);
   filter.connect(g);
-  g.connect(a.bus);
+  g.connect(output(a, pan));
   src.start(t, Math.random() * 1.5);
   src.stop(t + attack + decay + 0.02);
 }
@@ -175,6 +217,7 @@ interface ToneOpts {
   attack?: number;
   decay?: number;
   type?: OscillatorType;
+  pan?: number;
 }
 
 function tone({
@@ -185,6 +228,7 @@ function tone({
   attack = 0.004,
   decay = 0.18,
   type = 'sine',
+  pan = 0,
 }: ToneOpts): void {
   const a = ready();
   if (!a) return;
@@ -201,7 +245,7 @@ function tone({
   g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
 
   osc.connect(g);
-  g.connect(a.bus);
+  g.connect(output(a, pan));
   osc.start(t);
   osc.stop(t + attack + decay + 0.02);
 }
@@ -217,9 +261,11 @@ function tone({
  * felt (lower, shorter). `hard` is 0..1 and moves both the brightness and the
  * level, so the dealer's last card genuinely sounds like it was thrown.
  */
-export function sndCard(delay = 0, hard = 0.5): void {
-  noise({ delay, gain: 0.1 + hard * 0.06, freq: 2600 + hard * 1800, q: 0.7, attack: 0.001, decay: 0.045 });
-  noise({ delay: delay + 0.02, gain: 0.07 + hard * 0.05, freq: 420, q: 1.4, attack: 0.001, decay: 0.06 });
+export function sndCard(delay = 0, hard = 0.5, pan = 0): void {
+  // One detune for both layers: it is one card.
+  const k = cardDetune();
+  noise({ delay, gain: 0.1 + hard * 0.06, freq: (2600 + hard * 1800) * k, q: 0.7, attack: 0.001, decay: 0.045, pan });
+  noise({ delay: delay + 0.02, gain: 0.07 + hard * 0.05, freq: 420 * k, q: 1.4, attack: 0.001, decay: 0.06, pan });
 }
 
 /** The hole card turning over: the same slide, backwards and softer. */
@@ -229,23 +275,24 @@ export function sndFlip(delay = 0): void {
 }
 
 /** A clay chip landing on felt. */
-export function sndChip(delay = 0, stack = 1): void {
+export function sndChip(delay = 0, stack = 1, pan = 0): void {
   const n = Math.min(4, Math.max(1, Math.round(stack)));
   for (let i = 0; i < n; i++) {
     const d = delay + i * 0.022 + Math.random() * 0.008;
-    noise({ delay: d, gain: 0.11, freq: 5200 + Math.random() * 1400, q: 2.2, attack: 0.0008, decay: 0.03 });
-    tone({ delay: d, gain: 0.05, freq: 620 + Math.random() * 90, to: 380, attack: 0.001, decay: 0.05, type: 'triangle' });
+    const k = chipDetune();
+    noise({ delay: d, gain: 0.11, freq: (5200 + Math.random() * 1400) * k, q: 2.2, attack: 0.0008, decay: 0.03, pan });
+    tone({ delay: d, gain: 0.05, freq: 660 * k, to: 380 * k, attack: 0.001, decay: 0.05, type: 'triangle', pan });
   }
 }
 
 /** Chips pushed across the felt to a winner. */
-export function sndPush(delay = 0): void {
-  noise({ delay, gain: 0.07, freq: 900, q: 0.6, attack: 0.02, decay: 0.22, type: 'lowpass' });
-  sndChip(delay + 0.12, 3);
+export function sndPush(delay = 0, pan = 0): void {
+  noise({ delay, gain: 0.07, freq: 900, q: 0.6, attack: 0.02, decay: 0.22, type: 'lowpass', pan });
+  sndChip(delay + 0.12, 3, pan);
 }
 
 /** The dealer's hand sweeping a loser off the layout. */
-export function sndSweep(delay = 0): void {
+export function sndSweep(delay = 0, pan = 0): void {
   const a = ready();
   if (!a || !noiseBuffer) return;
   const t = a.ctx.currentTime + delay;
@@ -263,7 +310,7 @@ export function sndSweep(delay = 0): void {
   g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
   src.connect(filter);
   filter.connect(g);
-  g.connect(a.bus);
+  g.connect(output(a, pan));
   src.start(t, Math.random());
   src.stop(t + 0.38);
 }
@@ -277,7 +324,12 @@ export function sndShuffle(delay = 0): void {
   noise({ delay: delay + 0.56, gain: 0.1, freq: 1200, q: 0.9, attack: 0.002, decay: 0.09 });
 }
 
-/* --- the three stings that decide money --- */
+/*
+ * --- the three stings that decide money ---
+ *
+ * The note alone. The chips that go with it move at a seat, so they are played
+ * there, by whoever knows which seat it was.
+ */
 
 /**
  * A win. A rising major third, which is the smallest interval that reads as
@@ -286,7 +338,6 @@ export function sndShuffle(delay = 0): void {
 export function sndWin(delay = 0): void {
   tone({ delay, gain: 0.1, freq: 523.25, attack: 0.006, decay: 0.16, type: 'triangle' });
   tone({ delay: delay + 0.075, gain: 0.09, freq: 659.25, attack: 0.006, decay: 0.24, type: 'triangle' });
-  sndPush(delay + 0.05);
 }
 
 /** A blackjack. The same shape, a fifth higher and with a third note. */
@@ -294,13 +345,11 @@ export function sndBlackjack(delay = 0): void {
   tone({ delay, gain: 0.11, freq: 659.25, attack: 0.005, decay: 0.14, type: 'triangle' });
   tone({ delay: delay + 0.07, gain: 0.1, freq: 830.61, attack: 0.005, decay: 0.16, type: 'triangle' });
   tone({ delay: delay + 0.15, gain: 0.11, freq: 987.77, attack: 0.005, decay: 0.42, type: 'triangle' });
-  sndPush(delay + 0.16);
 }
 
-/** A loss. One low note, falling, and the sweep. */
+/** A loss. One low note, falling. The sweep is the seat's own: see `scoreSounds`. */
 export function sndLose(delay = 0): void {
   tone({ delay, gain: 0.08, freq: 196, to: 130, attack: 0.008, decay: 0.3, type: 'sine' });
-  sndSweep(delay + 0.02);
 }
 
 /** A push. Flat, neutral, over as soon as it starts. */
@@ -309,9 +358,9 @@ export function sndPushResult(delay = 0): void {
 }
 
 /** A bust: the loss note with the card that caused it still ringing. */
-export function sndBust(delay = 0): void {
-  tone({ delay, gain: 0.09, freq: 155, to: 92, attack: 0.006, decay: 0.36, type: 'sawtooth' });
-  noise({ delay, gain: 0.06, freq: 700, q: 0.7, attack: 0.002, decay: 0.16 });
+export function sndBust(delay = 0, pan = 0): void {
+  tone({ delay, gain: 0.09, freq: 155, to: 92, attack: 0.006, decay: 0.36, type: 'sawtooth', pan });
+  noise({ delay, gain: 0.06, freq: 700, q: 0.7, attack: 0.002, decay: 0.16, pan });
 }
 
 /* --- interface --- */
