@@ -2,13 +2,12 @@
 
 import * as React from 'react';
 import { Modal } from './Dialogs';
-import { AREAS } from './table/layout';
 import { PipPair, PRINT_DIE_FACE, PRINT_DIE_PIP } from './table/Pips';
 import { cn, money, Segmented } from './ui/primitives';
 import { stickmanCall } from '@/lib/engine/calls';
-import { betEdge, betLabel, potentialWin, type EdgeSpec } from '@/lib/engine/odds';
+import { betEdge, betLabel, potentialWin, PROP_LABELS, type EdgeSpec } from '@/lib/engine/odds';
 import { seatBetOn, wagerChip, type BetSpec } from '@/lib/engine/table';
-import { POINT_NUMBERS } from '@/lib/engine/types';
+import { POINT_NUMBERS, type PointNumber, type PropKind } from '@/lib/engine/types';
 import { useGame } from '@/lib/store/useGame';
 
 export function StickmanRail() {
@@ -87,14 +86,28 @@ export function BetInspector({ spot }: { spot: BetSpec | null }) {
 
 const easyHop: BetSpec = { kind: 'HOP', hop: [1, 2] };
 const hardHop: BetSpec = { kind: 'HOP', hop: [1, 1] };
+
+function numbered(
+  kind: 'PLACE' | 'BUY' | 'LAY' | 'HARDWAY' | 'BIG',
+  numbers: readonly PointNumber[] = POINT_NUMBERS,
+): BetSpec[] {
+  return numbers.map((number) => ({ kind, number }));
+}
+
+// Teaching order is independent of the drawing order of the felt.
 const prices: EdgeSpec[] = [
-  ...AREAS.filter((a) => a.variant === 'band').map((a) => a.spec),
+  { kind: 'PASS' }, { kind: 'DONT_PASS' },
   ...POINT_NUMBERS.map<EdgeSpec>((number) => ({ kind: 'ODDS', number })),
   ...POINT_NUMBERS.map<EdgeSpec>((number) => ({ kind: 'LAY_ODDS', number })),
-  ...(['PLACE', 'BUY', 'LAY'] as const).flatMap((kind) =>
-    POINT_NUMBERS.map((number) => ({ kind, number }))),
-  ...AREAS.filter((a) => !a.action && a.variant !== 'band' && a.variant !== 'number').map((a) => a.spec),
+  { kind: 'COME' }, { kind: 'DONT_COME' },
+  ...numbered('PLACE', [6, 8, 5, 9, 4, 10]),
+  ...numbered('BUY'), ...numbered('LAY'),
+  { kind: 'FIELD' },
+  ...numbered('HARDWAY', [4, 6, 8, 10]), ...numbered('BIG', [6, 8]),
+  ...(Object.keys(PROP_LABELS) as PropKind[]).map<BetSpec>((prop) => ({ kind: 'PROP', prop })),
   easyHop, hardHop,
+  { kind: 'FIRE' },
+  { kind: 'ATS', ats: 'ALL' }, { kind: 'ATS', ats: 'TALL' }, { kind: 'ATS', ats: 'SMALL' },
 ];
 
 function label(spec: EdgeSpec) {

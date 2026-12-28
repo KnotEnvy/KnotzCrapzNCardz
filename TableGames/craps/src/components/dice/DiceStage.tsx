@@ -16,7 +16,9 @@ import * as React from 'react';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { diceClack, diceClink, diceWallBounce } from '@/lib/audio';
-import { TABLE, MATERIAL_ORDER, type RollAnimation } from '@/lib/dice/simulate';
+import { TABLE, MATERIAL_ORDER, type Impact } from '@/lib/dice/simulate';
+import { createPlayback, type Playback } from '@/lib/dice/playback';
+import { DiceFallback } from './DiceFallback';
 import { useGame } from '@/lib/store/useGame';
 import type { DieFace } from '@/lib/engine/types';
 
@@ -192,7 +194,14 @@ function applyContact(blob: THREE.Mesh | null, p: readonly number[], dieHalf: nu
  * Playback
  * ------------------------------------------------------------------ */
 
-const SETTLE_HOLD_MS = 260;
+function playImpact({ surface, force, xNorm }: Impact) {
+  switch (surface) {
+    case 'FELT': diceClack(force, xNorm); break;
+    case 'PYRAMID_WALL': diceWallBounce(force, xNorm); break;
+    case 'DIE_TO_DIE': diceClink(force, xNorm); break;
+    case 'SIDE_RAIL': diceWallBounce(force * 0.55, xNorm); break;
+  }
+}
 
 /**
  * Where the dice box sits relative to the felt, in world units: pushed toward
@@ -202,11 +211,7 @@ const SETTLE_HOLD_MS = 260;
 const DICE_Z_OFFSET = 2.4;
 const DICE_X_OFFSET = -2.7;
 
-function Dice({ animation, rolling, onSettled }: {
-  animation: RollAnimation;
-  rolling: boolean;
-  onSettled: () => void;
-}) {
+function Dice({ playback, rolling }: { playback: Playback; rolling: boolean }) {
   const materials = React.useMemo(() => MATERIAL_ORDER.map(faceMaterial), []);
   const geometry = React.useMemo(() => {
     const side = TABLE.dieHalf * 2;
@@ -227,22 +232,10 @@ function Dice({ animation, rolling, onSettled }: {
   const b = React.useRef<THREE.Mesh>(null);
   const blobA = React.useRef<THREE.Mesh>(null);
   const blobB = React.useRef<THREE.Mesh>(null);
-  const clock = React.useRef(0);
-  const settledAt = React.useRef<number | null>(null);
-  const nextImpact = React.useRef(0);
-  React.useLayoutEffect(() => {
-    clock.current = 0;
-    settledAt.current = null;
-    nextImpact.current = 0;
-  }, [animation]);
 
-  useFrame((_, delta) => {
+  useFrame(() => {
     if (!a.current || !b.current) return;
-
-    clock.current += delta * 60;
-    const index = rolling ? Math.min(Math.floor(clock.current), animation.restIndex) : animation.restIndex;
-    const frame = animation.frames[index];
-
+    const frame = rolling ? playback.sample(performance.now()) : playback.rest;
     a.current.position.fromArray(frame.a.p);
     a.current.quaternion.fromArray(frame.a.q);
     b.current.position.fromArray(frame.b.p);
@@ -250,29 +243,6 @@ function Dice({ animation, rolling, onSettled }: {
 
     applyContact(blobA.current, frame.a.p, TABLE.dieHalf);
     applyContact(blobB.current, frame.b.p, TABLE.dieHalf);
-
-    if (!rolling) return;
-    // A slow frame can cross several contacts. Consume each exactly once,
-    // even when muted, so unmuting never replays a previous bounce.
-    const { impacts } = animation;
-    while (nextImpact.current < impacts.length && impacts[nextImpact.current].frame <= index) {
-      const { surface, force, xNorm, frame } = impacts[nextImpact.current++];
-      if (index - frame > 6) continue; // tab resumed after a long pause
-      switch (surface) {
-        case 'FELT': diceClack(force, xNorm); break;
-        case 'PYRAMID_WALL': diceWallBounce(force, xNorm); break;
-        case 'DIE_TO_DIE': diceClink(force, xNorm); break;
-        case 'SIDE_RAIL': diceWallBounce(force * 0.55, xNorm); break;
-      }
-    }
-
-    if (index >= animation.restIndex) {
-      if (settledAt.current === null) settledAt.current = performance.now();
-      else if (performance.now() - settledAt.current > SETTLE_HOLD_MS) {
-        settledAt.current = Number.POSITIVE_INFINITY; // fire once
-        onSettled();
-      }
-    }
   });
 
   const half = TABLE.dieHalf;
@@ -321,10 +291,96 @@ function Rig() {
   );
 }
 
+// Probe the actual surface before Fiber measures it. Using a throwaway
+// context here can exhaust a browser's last available WebGL slot.
+function supportsWebGL(canvas: HTMLCanvasElement) {
+  try {
+    return canvas.getContext('webgl2', {
+      alpha: true, antialias: true, powerPreference: 'high-performance',
+      failIfMajorPerformanceCaveat: true,
+    });
+  } catch {
+    // Privacy settings may throw instead of returning null.
+    return null;
+  }
+}
+
+class WebGLBoundary extends React.Component<
+  { children: React.ReactNode; fallback: React.ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  private renderer?: THREE.WebGLRenderer;
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  private fail = () => this.setState({ failed: true });
+
+  // Canvas.configure creates its renderer in an async effect. A rejection
+  // there escapes React error boundaries. Prepare it in the synchronous
+  // canvas ref instead, before the first nonzero measurement.
+  private prepare = (canvas: HTMLCanvasElement | null) => {
+    if (!canvas || this.renderer?.domElement === canvas) return;
+    const context = supportsWebGL(canvas);
+    if (!context) return this.fail();
+    try {
+      this.renderer = new THREE.WebGLRenderer({ canvas, context, alpha: true, antialias: true });
+    } catch {
+      this.fail();
+    }
+  };
+
+  componentDidMount() {
+    this.renderer?.domElement.addEventListener('webglcontextlost', this.fail, { once: true });
+  }
+
+  componentWillUnmount() {
+    this.renderer?.domElement.removeEventListener('webglcontextlost', this.fail);
+  }
+
+  componentDidUpdate() {
+    if (this.state.failed && this.renderer) {
+      this.renderer.domElement.removeEventListener('webglcontextlost', this.fail);
+      // Fiber disposes its renderer on Canvas unmount. Release our reference too.
+      this.renderer = undefined;
+    }
+  }
+
+  render() {
+    if (this.state.failed) return this.props.fallback;
+    return (
+      <Canvas
+        ref={this.prepare}
+        gl={() => this.renderer!}
+        onCreated={({ gl }) => {
+          if ('transmissionResolutionScale' in gl) gl.transmissionResolutionScale = 0.5;
+        }}
+        shadows="percentage"
+        // On-demand rendering previously left the settled dice blank.
+        frameloop="always"
+        dpr={[1, 2]}
+        style={{ pointerEvents: 'none', background: 'transparent' }}
+      >
+        {this.props.children}
+      </Canvas>
+    );
+  }
+}
+
 export function DiceStage() {
   const animation = useGame((s) => s.animation);
   const rolling = useGame((s) => s.rolling);
   const settleDice = useGame((s) => s.settleDice);
+  const playback = React.useMemo(
+    () => animation && createPlayback(animation, playImpact, settleDice),
+    [animation, settleDice],
+  );
+  React.useLayoutEffect(() => {
+    // Start with the throw, even if the GPU takes time to draw its first frame.
+    if (rolling && playback) playback.sample(performance.now());
+  }, [playback, rolling]);
 
   // The canvas measures its container on mount. If the surrounding flex layout
   // has not settled by then the observer can miss the first pass and leave the
@@ -340,21 +396,7 @@ export function DiceStage() {
 
   return (
     <div className="pointer-events-none absolute inset-0" aria-hidden>
-      <Canvas
-        // 'percentage' is PCFShadowMap. The softer default is deprecated in
-        // this version of three and silently falls back to this anyway.
-        shadows="percentage"
-        /*
-         * Deliberately 'always'. On-demand rendering would save an idle GPU
-         * between throws, but flipping the mode after a throw settles left the
-         * resting dice unrendered — the canvas stayed blank until the next
-         * roll. Revisit only with a visual check, not just a green build.
-         */
-        frameloop="always"
-        dpr={[1, 2]}
-        gl={{ alpha: true, antialias: true }}
-        style={{ pointerEvents: 'none', background: 'transparent' }}
-      >
+      <WebGLBoundary fallback={playback && <DiceFallback playback={playback} rolling={rolling} />}>
         <Rig />
         <Studio />
         {/* Enough fill to read the pips in shadow, not so much that the
@@ -387,9 +429,9 @@ export function DiceStage() {
             <shadowMaterial opacity={0.42} />
           </mesh>
 
-          {animation && <Dice animation={animation} rolling={rolling} onSettled={settleDice} />}
+          {playback && <Dice playback={playback} rolling={rolling} />}
         </group>
-      </Canvas>
+      </WebGLBoundary>
     </div>
   );
 }

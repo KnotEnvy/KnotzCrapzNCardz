@@ -353,7 +353,7 @@ export default function Page() {
               <Felt onInspect={setSpot} onOpenHop={() => setHopOpen(true)} />
             </div>
             <DiceStage />
-            <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center">
+            <div className="table-notice pointer-events-none absolute inset-x-0 z-30 flex justify-center">
               {rolling ? (
                 <span className="rounded-full bg-black/60 px-3 py-1 text-[11px] tracking-widest text-brass-300 uppercase backdrop-blur">
                   Dice are out
@@ -516,7 +516,7 @@ function Toasts() {
           key={toast.id}
           role="status"
           aria-live="polite"
-          initial={{ opacity: 0, y: 16, scale: 0.96 }}
+          initial={{ opacity: 0, y: 6, scale: 0.96 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: -8, scale: 0.98 }}
           transition={{ type: 'spring', stiffness: 420, damping: 30 }}

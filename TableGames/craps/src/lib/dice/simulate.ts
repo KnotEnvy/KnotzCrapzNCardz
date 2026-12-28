@@ -143,7 +143,7 @@ function qFromAxisAngle(axis: Vec3, angle: number): Quat {
 }
 
 /** Rotates a vector by a quaternion. */
-function qRotate(q: Quat, v: Vec3): Vec3 {
+export function qRotate(q: Quat, v: Vec3): Vec3 {
   const [qx, qy, qz, qw] = q;
   const [vx, vy, vz] = v;
   const tx = 2 * (qy * vz - qz * vy);

@@ -404,6 +404,14 @@ body {
   font: 600 16px var(--font-display);
   letter-spacing: .035em;
 }
+.felt-stage {
+  container-type: size;
+}
+.table-notice {
+  /* The SVG meets its box on either axis. End on the Pass band (y ≈ 652
+     of 760), leaving the apron at y = 708 free even during toast entry. */
+  bottom: calc(50% - min(36cqh, 17cqw));
+}
 .rack-row {
   display: flex;
   gap: 12px;
@@ -547,4 +555,16 @@ body {
     font-size: 10px;
   }
   .inspector-hint { display: none; }
+}
+
+/* Precision dice have a far tighter bevel than the small printed symbols. */
+.dice-fallback rect {
+  rx: 3px;
+  stroke: #ff7580;
+  stroke-width: 1.5;
+}
+.dice-fallback circle {
+  stroke: #630517;
+  stroke-width: 1.6;
+  paint-order: stroke;
 }

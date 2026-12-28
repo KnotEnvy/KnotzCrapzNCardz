@@ -2,49 +2,20 @@
   "project": "Knotz Craps",
   "path": "TableGames/craps",
   "oneLine": "A full craps table for one or two players sharing one screen, with rigid-body dice physics, true casino odds, a strategy workshop for building systems and playing against them, and a felt that looks like cloth under a lamp rather than a diagram.",
-  "handoffDate": "2026-08-25",
-  "status": "Feature complete, play-tested, and now measured. Everything is green: 193 unit tests, typecheck, lint with zero warnings, a production build, and the six seeded house-edge simulations. This session closed the loose ends: audio was rebuilt from 8 sounds to 15 and wired to every effect that was silent, the table got another round of juice, the engine took its first real optimization pass (applyRoll is 4x faster and the stats suite went from ~165s to ~29s), and the test suite was re-cut for value density rather than count. prefers-reduced-motion was finally exercised in a real browser across 45 rolls in both polarities, which was the single biggest unverified risk at last handoff. Two latent bugs were found and fixed, two tests were found to be silently inert, and one genuine defect in the money path was found and is still OPEN pending an owner decision - see openItems.",
+  "handoffDate": "2026-12-28",
+  "status": "Free-play table with WebGL and SVG dice, spatial audio and live bet guidance. Both static exports pass. See verification for coverage and hardware limits.",
   "whatChangedThisSession": {
-    "summary": "Four parallel workstreams under an orchestrator: audio, visual juice, engine optimization, and test refinement. Each ran in a strict file lane so they could not clobber one another, and each was QA'd against the live app or a measurement rather than against a green build. The session was interrupted once by an API limit that killed all four agents mid-edit; the incomplete resolve.ts refactor that left behind is documented under keyDecisions because the finished version is a large win.",
-    "audio": [
-      "src/lib/audio.ts went from 8 synthesised sounds to 15: diceClack, chipPick, chipDrop, chipSlide, payout, rake, pointMade, natural, sevenOut, puckOn, puckOff, comeTravel, uiClick, refuse, plus setSoundEnabled.",
-      "Everything that was silent now has a voice: a rake on a losing settlement, chips landing when a bot or a group call puts money up, chips sliding back when a bet comes down, a whoosh when a come bet travels, the puck going OFF, and separate stings for a point made versus a seven out.",
-      "The levels were measured rather than guessed. A band-energy analysis found sevenOut was 92% below 120Hz - inaudible on a laptop speaker - and diceClack was 65% low-mid, reading as a thud rather than plastic. Both were retuned against spectral targets.",
-      "The root cause of the bad levels: filtered noise arrives an order of magnitude quieter than an oscillator on the same envelope, so `gain` silently meant something different at every call site. A noiseTrim() helper now divides the filter's noise bandwidth out, so gain means 'peak amplitude this voice contributes' everywhere.",
-      "A soft-clip waveshaper sits on the master bus as insurance. With the trim fixed at source it is idle on everything real (at most 0.35dB on any realistic case), and it is kept only for pile-ups nobody enumerated.",
-      "Fixed a latent bug: lastAnnounced started at -1, so a restored session replayed its last roll's audio on load. This is the audio twin of the openingRoll bug already fixed visually. It records the index present at mount now."
-    ],
-    "juice": [
-      "New MoveTrails layer in Fx.tsx (data-fx='moves'): a come bet travelling to its number is now telegraphed rather than teleporting.",
-      "Press and hover feedback on felt areas in globals.css. The press has a deliberate 0ms transition on the way in - a press must land on the frame it was clicked or it reads as lag - and eases back out through the hover rule.",
-      "Reduced-motion branches threaded through the chip entrance, chip travel and the settlement figures in Felt.tsx, and a data-fx='puck' hook added so the puck can be asserted from outside React."
-    ],
-    "optimization": [
-      "applyRoll now judges bets against the frozen `state.bets` rather than `draft.bets`. Immer builds a proxy for every element of a draft array it is asked to walk; measured in isolation that is 48,006 ops/sec versus 1,145,308 for the plain frozen array, a 23.9x difference. Unchanged bets are carried across by reference and only a bet that actually changes - a travelling come bet - allocates a new object.",
-      "A second cliff of the same family: Array.prototype.slice on a FROZEN array falls out of V8's fast path, 0.22us to 21.15us, about 96x. The history window was built with [...history.slice(...)] on the frozen window; rewritten as spread-then-trim it went 22.3us to 1.0us per roll.",
-      "find/filter on frozen arrays are hit the same way, which is the whole of the atRisk and placeBet gains.",
-      "Measured: applyRoll 4,604 to 18,654 rolls/sec (4.05x), atRisk 4.65x, autoplay with two bots 1.73x, stats-suite decisions 1.49x. The stats suite itself went from ~165s to ~29s.",
-      "Verified by differential rather than by argument: the pristine git-HEAD engine and the optimised one run in lockstep over 64,800 rolls with random legal moves across all 38 bet specs, 0 mismatches; all 17 house systems over 51,000 rolls, 0 mismatches; 274,742 bet-identity agreements confirming structural sharing is preserved exactly where immer preserved it."
-    ],
-    "tests": [
-      "Re-cut for value density, not count: 9 tests removed as genuinely subsumed, ~9 added covering real gaps, so the total stayed at 193 while it() blocks fell from 145 to 121 and it.each tables rose from 11 to 16.",
-      "Two tests were found to be silently INERT - passing for the wrong reason. 'keeps the log inside its window' asserted length <= 60 while running a strategy whose loss limit stopped it after 31 entries, so the window was never reached. 'does not repeat the same refusal on every roll' asserted refusals < 4 on a scenario producing zero refusals. Both now construct conditions that actually trigger.",
-      "Weak assertions on real payouts tightened: toBeGreaterThanOrEqual(155) on a 30:1 All/Tall/Small payout became toBe(155); toBeGreaterThan(0) on a lay became toBe(95).",
-      "Big 6 / Big 8 had no test at all despite being drawn on the felt and settled by the resolver. Three added.",
-      "The flaky dice timing test now takes the median of 21 individually-timed throws rather than a mean, keeping the same 60ms bound rather than widening it."
-    ],
-    "bugsFoundAndFixed": [
-      "applyRoll called locate(bet) on an immer DRAFT proxy, so Settlement.at.hop escaped produce holding a revoked proxy - reading it throws TypeError. A differential hit this on 6,916 of 6,916 hop settlements. It was latent only because anchorFor/rectFor in layout.ts never read .hop; it would have detonated the moment hop bets got their own felt cells, which is an open item. Judging against plain frozen bets fixes it.",
-      "The audio replay-on-load bug described under `audio` above.",
-      "gotcha 7 in the previous handoff claimed the dice test suite guards FACE_AXES against MATERIAL_ORDER. It did not - the dice test never imported DiceStage.tsx, because three.js will not load in the node environment. There is now a real guard that derives the material order from FACE_AXES in BoxGeometry's group order and asserts it equals [1,6,2,5,3,4], plus that opposite faces sum to seven and 1-2-3 are right-handed."
-    ]
+    "dice": "Ruby dice use a studio environment and masked ivory pips. The SVG fallback projects the same Rapier poses when WebGL is blocked or lost. A shared clock drives impacts and settlement across both renderers.",
+    "table": "The stickman strip shows dice, call, hand count and net. Live ATS and Fire lights sit below the Pass band, clear of notices. The inspector previews a payable wager. The ? guide opens with Pass Line and follows casino teaching order.",
+    "controls": "Z undoes up to 30 pre-roll edits. Added Half Press, Regress, a come-out odds switch and optional Auto-Buy on 4 and 10. Sound and optional ambience are in the header. Table shortcuts yield to dialogs.",
+    "compatibility": "Version 3 saves remain valid. Ambience and Auto-Buy default off. Undo stays local to the current turn and clears on a wallet credit. The casino protocol and cash-out flow are unchanged."
   },
   "origin": {
     "spec": "../../crapsPlan.md",
     "specCoverage": "All items in the plan are implemented. See `deviationsFromSpec` for the three places the implementation differs, and `beyondSpec` for what was added.",
     "productDecisions": [
       "One or two seats hot-seat at one table rather than networked play. The engine was kept transport-agnostic so a websocket layer can be added without a rewrite.",
-      "Dice are genuine 3D rigid-body physics, not a 2D animation.",
+      "WebGL and SVG both display recorded 3D rigid-body motion.",
       "A strategy is data in the same language the player builds in, not code. There is no privileged path for the built-in systems, which is what makes 'duplicate one and pull it apart' the way in to the builder."
     ]
   },
@@ -62,14 +33,15 @@
   "commands": {
     "dev": "pnpm run dev",
     "build": "pnpm run build",
-    "test": "pnpm test — 216 tests, ~2s. Run this constantly.",
-    "testStats": "pnpm run test:stats — 71 tests, ~2m38s. Every bet on the layout plus the seventeen-strategy EV table. Opt-in, separate config.",
-    "typecheck": "pnpm run typecheck",
-    "lint": "pnpm run lint — currently zero errors and zero warnings; keep it that way, it caught two real bugs before and two more this session.",
+    "test": "corepack pnpm test",
+    "testStats": "corepack pnpm run test:stats runs 71 opt-in statistical checks.",
+    "typecheck": "corepack pnpm run typecheck after building to generate LayoutProps",
+    "lint": "corepack pnpm run lint",
     "note": "All commands run from TableGames/craps, not the repository root. The root has no build of its own.",
     "dockerUp": "docker compose up -d --build → http://localhost:8080. Rebuilds the image and restarts the container.",
     "dockerDown": "docker compose down",
-    "start": "pnpm start — serves the built out/ as static files on :3000. NOT `next start`, which a static export does not have."
+    "start": "pnpm start — serves the built out/ as static files on :3000. NOT `next start`, which a static export does not have.",
+    "buildPages": "CASINO_BASE_PATH=/KnotzCrapzNCardz corepack pnpm run build"
   },
   "architecture": {
     "principle": "The engine is pure. `src/lib/engine` and `src/lib/strategy` contain no React, no I/O, no clock and no randomness at the point of use. `applyRoll(table, roll)` returns a new table, the settlements to animate, and a ledger record; `runStrategy(...)` returns a new table, new memory, and a log. That is what makes the game replayable from a seed and testable without a browser. Keep it that way.",
@@ -80,7 +52,7 @@
       },
       {
         "path": "src/lib/engine/odds.ts",
-        "role": "Every payout ratio in one place, plus the increment rules and chipToWager. The felt and the resolver both read from here, so displayed odds and paid money cannot drift apart."
+        "role": "The resolver, felt and guide share payouts and increments. betEdge uses the posted payouts. Live Buy and Lay previews include whole-dollar commission rounding."
       },
       {
         "path": "src/lib/engine/rng.ts",
@@ -116,7 +88,11 @@
       },
       {
         "path": "src/lib/dice/simulate.ts",
-        "role": "Deterministic dice physics. Produces a recorded animation that lands on a predetermined outcome."
+        "role": "Rapier records poses and timed contact impulses. The RNG chooses the result before simulation."
+      },
+      {
+        "path": "src/lib/dice/playback.ts",
+        "role": "One playback per throw. Both renderers sample it at 60 recorded frames per second. It consumes each contact once and holds the resting pose for 260 ms before settlement."
       },
       {
         "path": "src/lib/store/useGame.ts",
@@ -181,8 +157,8 @@
     },
     {
       "topic": "Audio is driven from the React layer, never from Fx",
-      "where": "the two audio effects in src/app/page.tsx",
-      "decision": "Every sound is fired from page.tsx, which already has the roll-announce effect keyed on table.history and can read the settlement list off the store. Fx.tsx contains no audio call and imports nothing from src/lib/audio.",
+      "where": "src/app/page.tsx and src/components/dice/DiceStage.tsx",
+      "decision": "The page scores settlements and chip changes. DiceStage plays the recorded impacts in stereo. Keep Fx.tsx read-only and preserve noiseTrim and the master soft clip in audio.ts.",
       "why": "Fx.tsx is read-only decoration that touches neither the store nor the engine, and that separation is worth more than the convenience of firing a sound where the animation is written. It also means the whole score is legible in one place rather than scattered across four effect layers.",
       "note": "The chip cues do not hook the four different places a bet can be made (felt click, group call, hop dialog, strategy). They watch the one thing all four move - total at risk - from a single guarded effect, and exclude the roll itself because the roll score has already spoken for that money. A bot betting in the same commit as the roll is read off the strategy log instead."
     },
@@ -222,11 +198,10 @@
       "why": "motion drives SVG transforms through the style property, and a CSS transform overrides the transform presentation attribute entirely. Writing rotate() next to an animated x does not merge them; it silently discards the rotate. This cost a debugging pass and it fails without any error - the sparks simply all fly the same way."
     },
     {
-      "topic": "Clearcoat without an environment map darkens rather than polishes",
-      "where": "useDieMaterials in src/components/dice/DiceStage.tsx",
-      "decision": "clearcoat is held at 0.8 with clearcoatRoughness 0.12, not 1.0 and 0.08.",
-      "why": "There is no environment map in this scene. A full-strength coat has nothing to reflect and only costs the diffuse its brightness, so the dice go dark instead of glossy. The higher values were tried, screenshotted, and backed out.",
-      "doNot": "Do not raise clearcoat toward 1 on the strength of it being 'more physical'. If you want a real polish, add an environment first, and check it on screen."
+      "topic": "The clearcoat needs reflected light",
+      "where": "faceMaterial and Studio in src/components/dice/DiceStage.tsx",
+      "decision": "Keep the Lightformer environment with clearcoat 1 and roughness 0.06. The transmission mask keeps the pips opaque. Use IOR 1.5 and specularIntensity 0.9 because the reflectivity setter rewrites IOR.",
+      "why": "Full clearcoat without an environment darkens the resin. Check all six faces at rest after lighting changes."
     },
     {
       "topic": "Effect layers carry a data-fx hook",
@@ -327,10 +302,10 @@
     },
     {
       "topic": "Pressing is a call about one number",
-      "where": "pressNumber / powerPressNumber in table.ts, driven from lastRoll in useGame",
+      "where": "pressNumber, halfPressNumber and powerPressNumber in table.ts, with lastRoll and lastHits in useGame",
       "decision": "Press and Power Press take the number the last roll landed on, and refuse with a reason if it was not a box number or the seat has nothing there.",
       "why": "The previous pressAll/powerPress reached across the whole layout and spent the rack on numbers that had done nothing. That is not what 'press it' means at a table.",
-      "note": "The strategy language expresses the same idea with the HIT number reference, which is why 'press the number that hit by one unit' is a single rule rather than six."
+      "note": "Half Press uses the last paid Place or Buy profit for that stack, rounded to a playable unit. Regress takes one unit from each eligible Place or Buy above minimum."
     },
     {
       "topic": "Under the minimum is taken at the minimum",
@@ -388,7 +363,8 @@
       "topic": "The ON/OFF puck is one flag, reset at each phase change",
       "where": "Bet.working plus applyPhaseDefaults in resolve.ts",
       "decision": "`working` is the actual live state. The engine resets it to the house default whenever the phase changes.",
-      "why": "This matches a real table: you have to tell the dealer again each come-out."
+      "why": "This matches a real table: you have to tell the dealer again each come-out.",
+      "note": "Come odds default off and Don't Come odds default on during a come-out. The manual switch overrides both until the phase changes."
     },
     {
       "topic": "Chart colours are validated, not eyeballed",
@@ -418,7 +394,7 @@
     "The .felt-text class sets text-anchor in CSS, and a CSS declaration beats the text-anchor presentation attribute. A caption that needs to hang off an edge has to use .felt-text--start / --end, not textAnchor.",
     "FeltArea.label is the glyph printed on the felt; FeltArea.callName is what the bet is called. On the props those differ - the horn high two and the two both print '2' - and the zone name, tooltip and aria-label all read callName first. Add a prop cell without a callName and it will be indistinguishable to a screen reader.",
     "When verifying in the browser pane, the console buffer survives a reload. Stale duplicate-key errors will sit there long after the fix. Use a fresh tab, or walk the fiber tree for parents with duplicate sibling keys - that is ground truth, and it is how both of this session's key bugs were located.",
-    "src/lib/dice/simulate.ts FACE_AXES and src/components/dice/DiceStage.tsx MATERIAL_ORDER encode the same die convention (+X=1, -X=6, +Y=2, -Y=5, +Z=3, -Z=4). If they disagree, every roll renders a face that does not match the result the engine settled. Nothing type-checks this; the dice test suite does.",
+    "FACE_AXES and MATERIAL_ORDER in src/lib/dice/simulate.ts map +X, -X, +Y, -Y, +Z, -Z to 1, 6, 2, 5, 3, 4. The rounded geometry and SVG projections share that order.",
     "Changing the shape of TableState requires bumping `version` in the persist config in useGame.ts. It is still 3 — the strategy layer was deliberately kept off TableState, so adding it changed the store's shape without changing the table's. There is a `merge` guard that falls back to fresh defaults for anything missing or half-shaped.",
     "placeBet's `opts.fromChip` is the difference between a rack denomination and an amount already in the spot's units. Getting it wrong does not fail typecheck and does not look wrong on screen — it just quietly bets more than the player asked for. Nothing in src/lib/strategy sets it, and nothing should.",
     "A custom strategy is a snapshot. Duplicating a house system copies its rules as they are at that moment; a later fix to the house version does not reach the copy. This session's POINT_SET -> POINT_ON fix is a live example — duplicates made before it still carry POINT_SET and will sit out a hand they were assigned into.",
@@ -432,31 +408,23 @@
     "The dice test 'is fast enough to run synchronously on a click' asserts under 60ms per throw and measured 61.5ms once on a machine also running a dev server and a browser. It passes comfortably on its own. If it fails, re-run it alone before believing it.",
     "A green build, typecheck and lint prove nothing about whether the 3D canvas actually drew anything, whether an effect layer animated, or whether a bot actually put chips on the felt. All three were verified this session by driving the live app and reading the DOM back. That is the standard to hold.",
     "nginx `add_header` does not accumulate down the config tree: the moment a location block sets one, every add_header from the server block above stops applying there. The security headers in nginx.conf are therefore repeated in each location on purpose — deleting the duplicates silently strips them from the HTML responses.",
-    "`pnpm start` no longer runs `next start`; a static export has no Next server. It serves out/ as files instead, which is what previewing the real production build means now."
+    "`pnpm start` no longer runs `next start`; a static export has no Next server. It serves out/ as files instead, which is what previewing the real production build means now.",
+    "Probe the actual canvas before Fiber configures the renderer asynchronously. A context loss must keep the original playback. Never simulate or settle a second throw when switching renderers."
   ],
   "verification": {
     "automated": {
-      "unit": "126 tests. Every bet's payout, come-out and point cycles, contract bets, come-bet travel and come-out protection, working/off behaviour, buy and lay commission both ways, Fire Bet, All/Tall/Small, shooter rotation, solo play, chip denomination conversion, the table minimum auto-fill, the short-rack step-down, the grouped place calls, number-scoped pressing, and an invariant that a bankroll never moves except by the settlements the engine reports. Plus a new 'every wager is taken at a payable multiple' block: the increment table for every bet kind, and an invariant that walks a full hand with seventeen bet types on the felt at seven awkward stake amounts and asserts no settlement credit, debit or net - and no bankroll - is ever fractional.",
-      "strategy": "77 tests. Everything the previous session covered, plus a new 'the library a player actually sees' block: a custom carrying a house id never shadows the house version, every id in the library is unique, and a custom with its own id survives.",
-      "dice": "4 tests. All 36 combinations land exactly as requested, both dice settle flat and inside the rails over 40 throws, tumble length is watchable, and a throw solves in under 60ms.",
-      "statistical": "pnpm run test:stats — 71 tests across two files, ~2m38s. Now covers EVERY bet on the layout, not five of them: pass, don't pass, come, don't come, all four odds bets measured in isolation (which must and do come out at zero edge), all six place numbers, buy and lay on all six with BOTH vig polarities, the four hardways, Big 6/8, all sixteen props including the four horn highs, easy and hard hops, the field in both twelve polarities, the Fire Bet and All/Tall/Small. Bands are theory +/- 3 standard errors computed from each run's own per-decision variance. It prints its own summary table. This is the suite that caught the lay commission bug.",
-      "static": "tsc --noEmit clean (after one build - see gotchas); eslint clean, 0 errors 0 warnings; next build succeeds.",
-      "strategyEv": "src/lib/engine/strategy-ev.sim.test.ts — the expected value of all seventeen house systems over 200,000 seeded rolls each, reported as net per roll, realised edge, and action generated per roll. Two invariants make it a test rather than a report: no system may measure a better edge than the cheapest bet it is built from, and the seventeen pooled must measure a losing proposition. Closes a long-standing open item."
+      "unit": "corepack pnpm test passed 343 tests in 10 files, including all seven odds schemes, all 36 ordered dice pairs, six SVG faces, rounded geometry normals, playback timing, version 3 save compatibility and the wallet handshake.",
+      "static": "Both the standalone and /KnotzCrapzNCardz static builds generated 4/4 pages. Typecheck passed after build. ESLint reported zero errors and warnings.",
+      "statistical": "The upgrade ran the side-bet and dice distribution subset (3 passed, 68 filtered out). Small and Tall at 30:1 have an 18.30% edge. All at 150:1 has 20.61%. Fire at 24/249/999 has 20.76%."
     },
     "manual": [
-      "PREFERS-REDUCED-MOTION, FINALLY EXERCISED FOR REAL. Chromium via Playwright with reducedMotion:'reduce', a real session, 45 rolls, money on the pass line, the field and the 6 and 8, sampling every data-fx layer's computed opacity five times per roll. Under reduce: burst, flights and moves do not mount at all (0 of 45 rolls). flashes, wash and puck stay mounted and visible, so the player still gets feedback. Under no-preference all six layers mount and reach opacity 1. Zero page errors in both polarities. Screenshots taken in both; the felt, dice, puck, HUD and settlement figures all render correctly under reduce, and the seven-out wash and burst ring are plainly visible under normal.",
-      "Both audio effects and all 15 sounds were verified reachable by driving the real engine over 4000 seeded rolls and counting branch hits: 4000/4000 rolls made a sound, and the counts reconcile arithmetically (458 seven-outs + 332 points made = 790 = puckOff calls).",
-      "Audio levels measured offline through a Web Audio shim: peak, RMS and duration for all 15 sounds plus composite worst cases. Nothing clips (worst realistic case 0.803, artificial everything-at-once 0.893) and nothing is inaudible (quietest RMS -40.6 dBFS, 21dB under the stings).",
-      "Engine optimization verified by differential against the pristine HEAD engine: 64,800 rolls, 0 mismatches; 17 house systems over 51,000 rolls, 0 mismatches; 274,742 bet-identity agreements.",
-      "Previously: duplicate React key warning located by walking the live fiber tree and confirmed gone; dice screenshotted in flight and at rest; effect layers sampled across 40 rolls; seat split verified by reading chip transforms back; layout measured at 1366x768 and 1024x680."
+      "Chromium checks at 1440×900, 1280×800, 1024×768 and 844×390 covered notice clearance and dice without WebGL. Verified 60 guide rows in order, all six rendered faces and a simulated context loss.",
+      "The upgrade matched 80 seeded throws against the previous trajectories, rest frames and RNG draws. An offline audio stress test peaked at 0.89272."
     ],
     "notVerified": [
-      "AUDIO HAS STILL NEVER BEEN LISTENED TO. It was measured, not heard - that is a real distinction and this is the single most likely place for something to be wrong. The stings and the rake are the likeliest offenders, and pointMade is the loudest thing in the app by about 5dB. If it is harsh, drop MASTER in audio.ts (one number, currently 1) rather than nudging individual gains.",
-      "Motion blur on the dice in flight - deliberately not attempted, see openItems.",
-      "Touch input, and any viewport narrower than ~1000px.",
-      "Safari and Firefox. Only Chromium was used.",
-      "Wide layouts by eye - measured via DOM, and now screenshotted at 1440x900, but not at 2560 or above.",
-      "The expected value of each house system is still not measured anywhere."
+      "Touch accuracy and frame rates on physical mobile devices.",
+      "Safari and Firefox.",
+      "Listening on speakers and headphones."
     ]
   },
   "deviationsFromSpec": [
@@ -486,9 +454,9 @@
     "Grouped place calls: inside, outside, across.",
     "House rules panel: limits, odds multiple (1x to 100x), field 2x/3x on the twelve, vig on win vs up front, come-out working defaults, side bets on/off.",
     "Session persistence to localStorage.",
-    "Keyboard shortcuts (space to roll, 1-7 chips, A/B seats, O max odds, H stats, S run strategy).",
-    "Synthesised audio — dice clacks scaled by impact velocity, chip drops, payout and seven-out calls. No audio assets in the bundle.",
-    "House edge shown in the tooltip on every box number.",
+    "Space or Enter rolls or activates the focused control. Keys 1–7 select chips, A/B choose seats, O takes max odds, H toggles stats, S runs strategy, Z undoes and ? opens help.",
+    "Panned impacts, chip sounds and optional room tone are synthesized locally.",
+    "The inspector and Odds & Rules guide show payouts and house edges for the active rules.",
     "A painted table surface: wood with grain, a padded bumper casting onto the cloth, felt nap and mottle, an overhead lamp that sways, and corner falloff that dims the print with the cloth.",
     "Table juice: box flashes, chips arcing to the rail and raked to the bank, a seven-out shake, full-felt washes, and a burst of rings and sparks at the box that decided the hand. All reduced-motion aware.",
     "Box numbers divided into three labelled, separately clickable bands, so laying, buying and placing are distinct targets rather than a mode you arm first.",
@@ -498,7 +466,7 @@
     {
       "priority": "high",
       "item": "Listen to the audio.",
-      "detail": "The 15 sounds are measured, wired, and proven reachable, but nobody has heard them. Peak, RMS, duration and band-energy are all in range and the levels were built against spectral targets rather than guesses, so this is much better founded than it was - but measurement is not listening. Start with pointMade and sevenOut (the two stings) and rake. The master level is one number, MASTER in audio.ts, currently 1."
+      "detail": "Check the spatial mix and optional room tone on speakers and headphones. Only signal levels and routing have been measured."
     },
     {
       "priority": "medium",
@@ -507,18 +475,13 @@
     },
     {
       "priority": "medium",
-      "item": "Six of seven odds schemes are completely untested.",
-      "detail": "Only '3-4-5' is covered. 1x, 2x, 5x, 10x, 20x and 100x are all selectable in Setup.tsx and have no test. maxLayOdds has a double num/den multiply and a `+ 1e-9` fudge - exactly the shape of formula that breaks off its calibration point. All 7 schemes x 6 points were probed end to end this session and every one is correct, so this is regression risk rather than a live bug, but nothing guards it."
-    },
-    {
-      "priority": "medium",
       "item": "Over half the strategy language is never executed by any test or house system.",
       "detail": "Every house system happens to use only UNITS, FIXED and MAX, so the workshop ships a much larger language than anything exercises. A 'sizing a bet' block was added this session covering the 7 uncovered amount modes (TABLE_MIN, PCT_BANKROLL, DOUBLE, WIN, HALF_WIN, TO, MULTIPLE) because those size money and a player reaches them from the first dropdown in the Rule Editor. Still uncovered: 7 of 14 conditions (LAST_TOTAL, BANKROLL, AT_RISK, SESSION_NET, HAND_NET, POINTS_THIS_HAND, IM_SHOOTING), 5 of 10 triggers (POINT_SET, POINT_MADE, SEVEN_OUT, CRAPS, NATURAL), the WORKING and STOP actions, and the ROLL and SESSION `once` scopes. All were probed and behave correctly."
     },
     {
       "priority": "medium",
-      "item": "Untested exported functions that move money.",
-      "detail": "sameAction, rebuy and refreshWorkingDefaults are exported, wired to real UI buttons, move money, and have zero tests. All three were probed this session and behave correctly, including sameAction refusing an empty list and an illegal re-bet. Also: maxBet is only ever tested against PASS, never a place, prop or odds bet; fieldPays3OnTwo and the fireBetEnabled/atsEnabled refusals are untested. src/lib/engine/stats.ts is entirely untested - not a money path, but every number a player reads about their session comes from it."
+      "item": "Additional betting limit and stats coverage.",
+      "detail": "Extend maximum-bet tests beyond Pass and add direct tests of the session summaries in stats.ts. sameAction, rebuy, refreshWorkingDefaults and all odds schemes now have regression tests."
     },
     {
       "priority": "medium",
@@ -532,8 +495,8 @@
     },
     {
       "priority": "medium",
-      "item": "Touch and small-screen support.",
-      "detail": "Still unaddressed, and the felt got denser this session rather than looser: a box number is now three stacked hit zones roughly 48 units tall, which at a phone width is well under a comfortable tap target. The stats panel already becomes a drawer below 1280px, which is the pattern to follow. The rule builder remains the densest thing in the app."
+      "item": "Physical mobile playtest.",
+      "detail": "Check touch accuracy on the narrow number bands and frame rate with transmission at half resolution. Landscape at 844×390 has been checked in Chromium."
     },
     {
       "priority": "low",
@@ -547,8 +510,8 @@
     },
     {
       "priority": "low",
-      "item": "Idle GPU cost of the always-on canvas.",
-      "detail": "Unchanged. The canvas redraws at 60fps even when nothing moves, and the felt now also runs a slow lamp sway and a puck pulse, though those are cheap CSS-level animations rather than GPU work. On-demand rendering did not work as a one-line prop change (see keyDecisions); the likely shape is frameloop='demand' plus an explicit invalidate() from an effect keyed on the animation, and it must be verified with a screenshot of settled dice."
+      "item": "WebGL frame pacing and idle GPU usage.",
+      "detail": "Keep frameloop always to preserve the resting dice. The browser can reject a slow WebGL context and use SVG. Forced software rendering can still advertise WebGL support and hit the store safety timer under load. Check frame pacing on physical devices."
     },
     {
       "priority": "low",
@@ -558,7 +521,7 @@
     {
       "priority": "low",
       "item": "A strategy cannot control come odds working through the come-out.",
-      "detail": "Bet.oddsWorking is engine-managed and applyPhaseDefaults sleeps come odds through a come-out, which is correct default behaviour. There is no action to override it. The WORKING action only reaches place, buy and hardway bets."
+      "detail": "Players can switch Come and Don't Come odds manually during a come-out. The WORKING strategy action still targets Place, Buy and Hardway bets."
     },
     {
       "priority": "low",
@@ -573,7 +536,7 @@
     {
       "priority": "low",
       "item": "A dealer/tutorial mode.",
-      "detail": "Closer than ever. The engine returns a plain-English reason for every refused action, describe.ts renders any rule as a sentence, and the felt now labels its own bands and names every bet through callName, so a coaching layer has real copy to draw on."
+      "detail": "Quick Help explains play and stick calls. An interactive walk-through remains optional."
     },
     {
       "priority": "low",
@@ -588,8 +551,8 @@
     "ignored": "stats-run.txt and bench-out.txt are local test artefacts and are gitignored."
   },
   "pickUpHere": {
-    "firstCommand": "cd TableGames/craps && pnpm install && pnpm run build && pnpm run dev",
-    "firstCheck": "pnpm test (193, ~4s), then open the app and press space a few times. Run `pnpm run build` BEFORE `pnpm run typecheck` on a fresh clone - LayoutProps is generated into .next/types and typecheck fails without it (see gotchas). If the dice do not appear, check the FAST button before anything else - fast mode is persisted and deliberately skips the animation. Everything was green at handoff, so anything red is something you changed.",
+    "firstCommand": "cd TableGames/craps && corepack pnpm install --frozen-lockfile && corepack pnpm run build",
+    "firstCheck": "Run corepack pnpm test, typecheck and lint after the first build generates LayoutProps. Turn FAST off to check both renderers.",
     "thenRead": [
       "README.md for how the game plays and how to build a strategy",
       "keyDecisions in this file before changing the engine, the dice, the strategy runner, or how a wager is sized"
@@ -603,7 +566,7 @@
     ],
     "riskiestPlacesToChange": [
       "src/lib/engine/resolve.ts - applyRoll now reads frozen state rather than the draft for performance, and both the ordering comment and the frozen-vs-draft split are load-bearing. Come-bet protection depends on the ordering; a revoked-proxy bug depends on the split.",
-      "src/components/dice/DiceStage.tsx - nothing automated catches a blank canvas, and the material values are tuned by eye against a scene with no environment map.",
+      "src/components/dice/DiceStage.tsx and DiceFallback.tsx. Check settled faces and disable WebGL during a throw to verify continuous playback.",
       "src/lib/strategy/run.ts - the level-versus-delta split in BET, the success-only `once` stamp, and the state-versus-event trigger split are all subtle and only one fails loudly.",
       "placeBet in src/lib/engine/table.ts - four adjustments in a deliberate order, and fromChip is silent when misused.",
       "The persist config in useGame.ts - bump `version` whenever TableState changes shape.",
