@@ -105,7 +105,7 @@ export function Controls({ compact, onTrack }: { compact: boolean; onTrack: () =
           ×2
         </Button>
         {compact ? (
-          <Button size="sm" variant="ghost" onClick={onTrack} disabled={!open} title="The racetrack: call bets and neighbours">
+          <Button size="sm" variant="ghost" onClick={onTrack} disabled={!open} title={table.rules.wheel === 'EUROPEAN' ? 'Racetrack, neighbours and Finales en plein' : 'Racetrack and neighbours'}>
             Track
           </Button>
         ) : null}

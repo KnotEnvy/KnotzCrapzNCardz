@@ -9,6 +9,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { presetRules } from '@/lib/engine/rules';
 import type { TableState } from '@/lib/engine/types';
 
 const saved = new Map<string, string>();
@@ -46,7 +47,7 @@ beforeEach(async () => {
   vi.useFakeTimers();
   const g = await store();
   g.getState().newSession();
-  g.getState().applyRules(g.getState().table.rules, 'strip-00');
+  g.getState().applyRules(presetRules('strip-00'), 'strip-00');
   g.setState((s) => ({ prefs: { ...s.prefs, chip: 500, speed: 'FAST', sound: false, armed: 'S1' } }));
 });
 
@@ -56,6 +57,54 @@ afterEach(() => {
 });
 
 describe('the spin driver', () => {
+  it.each(['NORMAL', 'FAST'] as const)('lights only a revealed pocket through idle and clears on the next %s spin', async (speed) => {
+    const g = await store();
+    const { winningPocket } = await import('./useGame');
+    g.getState().setPref('speed', speed);
+    expect(winningPocket(g.getState())).toBeNull();
+    g.getState().addBet('red');
+    g.getState().addBet('red');
+    g.getState().spin();
+    expect(winningPocket(g.getState())).toBeNull();
+    if (speed === 'NORMAL') vi.advanceTimersToNextTimer();
+    expect(g.getState().stage).toBe('CLOSED');
+    expect(winningPocket(g.getState())).toBeNull();
+    vi.advanceTimersToNextTimer();
+    const showing = g.getState().showing!;
+    expect(showing.beat).toBe('RESULT');
+    expect(winningPocket(g.getState())).toBe(showing.pocket);
+    expect(winningPocket({ ...g.getState(), showing: null })).toBeNull();
+    vi.advanceTimersByTime(20_000);
+    expect(g.getState().stage).toBe('IDLE');
+    expect(winningPocket(g.getState())).toBe(showing.pocket);
+    g.getState().sameBets();
+    g.getState().spin();
+    expect(g.getState().stage).not.toBe('IDLE');
+    expect(winningPocket(g.getState())).toBeNull();
+    vi.advanceTimersByTime(30_000);
+  });
+
+  it('books each Finale as the exact highlighted straights and undoes the call as one', async () => {
+    const g = await store();
+    const { layoutOf } = await import('@/lib/engine/table');
+    const { callBets, lightSets } = await import('@/components/table/hit');
+    const rules = presetRules('european');
+    g.getState().applyRules(rules, 'european');
+    for (let digit = 0; digit <= 9; digit++) {
+      const call = { kind: 'FINALE', digit } as const;
+      const numbers = [digit, digit + 10, digit + 20, digit + 30].filter((p) => p <= 36);
+      const light = lightSets(layoutOf(g.getState().table), callBets(call, rules));
+      expect([...light.full]).toEqual(numbers);
+      expect(light.faint.size).toBe(0);
+      g.getState().addCall(call);
+      expect(g.getState().table.stakes.map(({ bet, amount }) => [bet, amount])).toEqual(
+        numbers.map((p) => [`straight:${p}`, g.getState().prefs.chip]),
+      );
+      g.getState().undo();
+      expect(g.getState().table.stakes).toHaveLength(0);
+    }
+  });
+
   it('takes a FAST spin from the release to an open layout, and the money adds up', async () => {
     const g = await store();
     g.getState().addBet('red');
@@ -149,7 +198,6 @@ describe('persistence', () => {
   it('finishes a spin saved in flight on the pocket it had drawn, rather than voiding it', async () => {
     const g = await store();
     const { createTable, launchWith, place } = await import('@/lib/engine/table');
-    const { presetRules } = await import('@/lib/engine/rules');
     let t = createTable(presetRules('strip-00'));
     const placed = place(t, 'S1', [{ bet: 'red', amount: 1000 }]);
     if (!placed.ok) throw new Error(placed.reason);

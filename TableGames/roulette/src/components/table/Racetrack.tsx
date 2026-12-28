@@ -26,7 +26,9 @@
 
 import * as React from 'react';
 import { cn } from '@/components/ui/primitives';
-import type { Pocket, WheelKind } from '@/lib/engine/types';
+import { callPockets } from '@/lib/engine/bets';
+import { fmt } from '@/lib/engine/money';
+import type { CallBet, Pocket, WheelKind } from '@/lib/engine/types';
 import { colourOf, pocketLabel } from '@/lib/engine/wheel';
 import { BedDefs } from './Bed';
 import { callTitle } from './hit';
@@ -250,6 +252,51 @@ export function TrackLight({
   );
 }
 
+type Finale = Extract<CallBet, { kind: 'FINALE' }>;
+const FINALES: Finale[] = Array.from({ length: 10 }, (_, digit) => ({ kind: 'FINALE', digit }));
+
+/** The same native buttons on the full felt and under the compact track. */
+export function FinaleStrip({
+  wheel, chip, blocked, onHover, onPick,
+}: {
+  wheel: WheelKind;
+  chip: number;
+  blocked: boolean;
+  onHover: (call: Finale | null) => void;
+  onPick: (call: Finale) => void;
+}) {
+  // The sheet can unmount or close betting without a pointerleave.
+  React.useEffect(() => () => onHover(null), [onHover, blocked, wheel]);
+  if (wheel !== 'EUROPEAN') return null;
+  return (
+    <div role="group" aria-label="Finales en plein" className="finales flex h-full items-center gap-1 font-display">
+      <span className="mr-1 tracking-widest text-brass-300 uppercase">Finales en plein</span>
+      {FINALES.map((call) => {
+        const pockets = callPockets(wheel, call).sort((a, b) => a - b);
+        const label = `${callTitle(call)} · ${pockets.map(pocketLabel).join(', ')} · ${fmt(chip * pockets.length)} total`;
+        return (
+          <button
+            key={call.digit}
+            type="button"
+            disabled={blocked}
+            className="h-full flex-1 rounded-md border border-brass-400/40 bg-black/25 text-pit-100 hover:border-brass-300 hover:bg-brass-400/20 focus-visible:bg-brass-400/20 disabled:opacity-40"
+            aria-label={label}
+            title={label}
+            onPointerEnter={() => onHover(call)}
+            onPointerLeave={() => onHover(null)}
+            onFocus={() => onHover(call)}
+            onBlur={() => onHover(null)}
+            onClick={() => onPick(call)}
+          >
+            {call.digit}
+          </button>
+        );
+      })}
+      <span className="ml-1 text-pit-200">{fmt(chip)} per number</span>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ *
  * The sheet
  * ------------------------------------------------------------------ */
@@ -284,6 +331,7 @@ export function Racetrack({
   onPick?: (hit: TrackHit) => void;
   className?: string;
 }) {
+  React.useEffect(() => () => onHover?.(null), [onHover]);
   const box = SHEET_TRACK;
   const cells = React.useMemo(() => trackCells(box, wheel), [box, wheel]);
   const regions = React.useMemo(() => trackRegions(box, wheel), [box, wheel]);

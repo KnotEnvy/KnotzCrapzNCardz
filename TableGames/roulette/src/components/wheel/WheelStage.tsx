@@ -30,7 +30,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as React from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { WheelKind } from '@/lib/engine/types';
+import type { Pocket, WheelKind } from '@/lib/engine/types';
 import { wheelOf } from '@/lib/engine/wheel';
 import {
   FURNITURE,
@@ -56,10 +56,11 @@ import {
   closeUpTransition,
   contactOf,
   poseAt,
+  ringCells,
   tweenAt,
   type Tween,
 } from './model';
-import { coneTexture, haloTexture, pocketTexture, ringTexture, statorTexture, woodTexture } from './textures';
+import { coneTexture, haloTexture, pocketTexture, ringTexture, statorTexture, winnerTexture, woodTexture } from './textures';
 
 /* ------------------------------------------------------------------ *
  * Props
@@ -68,6 +69,7 @@ import { coneTexture, haloTexture, pocketTexture, ringTexture, statorTexture, wo
 export interface WheelStageProps {
   /** The wheel on the table. It must be the wheel `spin` and `rest` were made on. */
   kind: WheelKind;
+  winner: Pocket | null;
   /**
    * The rotor's law: `spin.rotor` once a spin has been made, `idleLaw(...)`
    * before the first. It is drawn for every moment, so the rotor turns on
@@ -287,10 +289,13 @@ function Bowl() {
   );
 }
 
-function Rotor({ kind }: { kind: WheelKind }) {
+function Rotor({ kind, winner }: Pick<WheelStageProps, 'kind' | 'winner'>) {
   const n = wheelOf(kind).size;
   const ring = React.useMemo(() => ringTexture(kind), [kind]);
   const pockets = React.useMemo(() => pocketTexture(kind), [kind]);
+  // An instance-local UV transform keeps the painted mask reusable across spins.
+  const glow = React.useMemo(() => winnerTexture(kind).clone(), [kind]);
+  React.useEffect(() => () => glow.dispose(), [glow]);
   const cone = React.useMemo(() => coneTexture(), []);
   const frets = React.useMemo(() => fretGeometry(n), [n]);
   const turret = React.useMemo(() => turretGeometry(), []);
@@ -300,6 +305,13 @@ function Rotor({ kind }: { kind: WheelKind }) {
   // The ring is repainted once the display face has loaded; a canvas that
   // renders on demand has to be told to draw that.
   const invalidate = useThree((s) => s.invalidate);
+  React.useLayoutEffect(() => {
+    const cell = ringCells(kind).find((c) => c.pocket === winner);
+    if (cell) glow.offset.set(0.5 - cell.u, 0);
+    invalidate();
+  }, [glow, kind, winner, invalidate]);
+  const emission = { emissiveMap: glow, emissive: '#ffffff', emissiveIntensity: winner === null ? 0 : 1.8 };
+
   React.useEffect(() => {
     let live = true;
     void ring.ready.then(() => {
@@ -314,12 +326,12 @@ function Rotor({ kind }: { kind: WheelKind }) {
     <>
       <mesh receiveShadow>
         <latheGeometry args={[RING, SEGMENTS * 2]} />
-        <meshPhysicalMaterial map={ring.texture} roughness={0.3} clearcoat={0.8} clearcoatRoughness={0.08} envMapIntensity={0.8} />
+        <meshPhysicalMaterial map={ring.texture} {...emission} roughness={0.3} clearcoat={0.8} clearcoatRoughness={0.08} envMapIntensity={0.8} />
       </mesh>
       {[OUTER_WALL, FLOOR, INNER_WALL].map((points, i) => (
         <mesh key={i} receiveShadow>
           <latheGeometry args={[points, SEGMENTS * 2]} />
-          <meshStandardMaterial map={pockets} roughness={0.55} envMapIntensity={0.6} />
+          <meshStandardMaterial map={pockets} {...emission} roughness={0.55} envMapIntensity={0.6} />
         </mesh>
       ))}
       <mesh geometry={frets} castShadow receiveShadow>
@@ -351,6 +363,7 @@ const lean = new THREE.Quaternion();
 
 interface PlaybackProps {
   kind: WheelKind;
+  winner: Pocket | null;
   law: RotorLaw;
   lawStart: number;
   rest: BallRest | null;
@@ -364,7 +377,7 @@ interface PlaybackProps {
  * and its contact shadow are placed in the bowl's frame, so a ball riding the
  * rotor is simply a ball whose angle is the rotor's plus its pocket's.
  */
-function Wheel({ kind, law, lawStart, rest, spin, reducedMotion }: PlaybackProps) {
+function Wheel({ kind, winner, law, lawStart, rest, spin, reducedMotion }: PlaybackProps) {
   const rotor = React.useRef<THREE.Group>(null);
   const ball = React.useRef<THREE.Mesh>(null);
   const blob = React.useRef<THREE.Mesh>(null);
@@ -402,7 +415,7 @@ function Wheel({ kind, law, lawStart, rest, spin, reducedMotion }: PlaybackProps
     <group scale={UNIT} position={[0, -TABLE_Y * UNIT, 0]}>
       <Bowl />
       <group ref={rotor}>
-        <Rotor kind={kind} />
+        <Rotor kind={kind} winner={winner} />
       </group>
       <mesh ref={blob} visible={false} renderOrder={1}>
         <circleGeometry args={[WHEEL.ballR * 1.1, 28]} />
@@ -573,13 +586,28 @@ function Invalidator({ law, lawStart, rest, spin, kind, closeUp, reducedMotion }
  * The stage
  * ------------------------------------------------------------------ */
 
+// Three logs a renderer error before throwing on browsers without WebGL 2.
+// Probe once when the client-only chunk loads and release the test context.
+function supportsWebGL2(): boolean {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return false;
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const hasWebGL = typeof document !== 'undefined' && supportsWebGL2();
+
 /**
  * WebGL can fail to start — an old device, a blocklisted driver, a browser
  * that has run out of contexts. The canvas then throws, and the wheel is
  * drawn flat in SVG in the same box instead.
  */
 class StageBoundary extends React.Component<{ fallback: React.ReactNode; children: React.ReactNode }, { failed: boolean }> {
-  state = { failed: false };
+  state = { failed: !hasWebGL };
 
   static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true };
@@ -593,7 +621,7 @@ class StageBoundary extends React.Component<{ fallback: React.ReactNode; childre
 /** The most device pixels a CSS pixel is drawn with: a retina screen is worth it, a 3× phone is not. */
 const MAX_DPR = 2;
 
-export function WheelStage({ kind, law, lawStart, rest, spin, closeUp, reducedMotion, restTransform, layerScale = 1 }: WheelStageProps) {
+export function WheelStage({ kind, winner, law, lawStart, rest, spin, closeUp, reducedMotion, restTransform, layerScale = 1 }: WheelStageProps) {
   // The canvas measures its box on mount. If the surrounding layout has not
   // settled by then it can keep its 300×150 default, so nudge it once the
   // frame is laid out (craps' fix). A timer, not requestAnimationFrame, which
@@ -603,11 +631,12 @@ export function WheelStage({ kind, law, lawStart, rest, spin, closeUp, reducedMo
     return () => clearTimeout(id);
   }, []);
 
-  const playback = { kind, law, lawStart, rest, spin, reducedMotion };
+  const playback = { kind, winner, law, lawStart, rest, spin, reducedMotion };
   return (
     <div
       className="pointer-events-none absolute inset-0"
       aria-hidden
+      data-winning-pocket={winner ?? undefined}
       style={
         restTransform === undefined
           ? undefined

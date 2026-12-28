@@ -17,13 +17,14 @@
  */
 
 import * as React from 'react';
-import type { WheelKind } from '@/lib/engine/types';
+import type { Pocket, WheelKind } from '@/lib/engine/types';
 import { WHEEL, diamondSeat, fretAngle, pocketAngle } from '@/lib/wheel/geometry';
 import { rotorAngle, type BallRest, type RotorLaw, type SpinAnimation } from '@/lib/wheel/simulate';
 import { FILL, POCKET_FILL, RING_FILL, UNIT, poseAt, ringCells } from './model';
 
 export interface WheelFallbackProps {
   kind: WheelKind;
+  winner: Pocket | null;
   law: RotorLaw;
   lawStart: number;
   rest: BallRest | null;
@@ -50,7 +51,7 @@ function sector(r0: number, r1: number, a0: number, a1: number): string {
   return `M ${ax} ${ay} A ${round(R(r1))} ${round(R(r1))} 0 0 0 ${bx} ${by} L ${cx} ${cy} A ${round(R(r0))} ${round(R(r0))} 0 0 1 ${dx} ${dy} Z`;
 }
 
-export function WheelFallback({ kind, law, lawStart, rest, spin, reducedMotion }: WheelFallbackProps) {
+export function WheelFallback({ kind, winner, law, lawStart, rest, spin, reducedMotion }: WheelFallbackProps) {
   const rotor = React.useRef<SVGGElement>(null);
   const ball = React.useRef<SVGCircleElement>(null);
 
@@ -62,6 +63,8 @@ export function WheelFallback({ kind, law, lawStart, rest, spin, reducedMotion }
       const a1 = fretAngle(cell.index - 1, n);
       return {
         key: cell.index,
+        number: cell.pocket,
+        wedge: sector(WHEEL.rPocketIn, WHEEL.rRotor, a0, a1),
         ring: sector(WHEEL.rPocketOut, WHEEL.rRotor, a0, a1),
         pocket: sector(WHEEL.rPocketIn, WHEEL.rPocketOut, a0, a1),
         ringFill: RING_FILL[cell.colour],
@@ -72,6 +75,8 @@ export function WheelFallback({ kind, law, lawStart, rest, spin, reducedMotion }
       };
     });
   }, [kind]);
+
+  const lit = cells.find((c) => c.number === winner);
 
   const diamonds = React.useMemo(
     () =>
@@ -142,6 +147,12 @@ export function WheelFallback({ kind, law, lawStart, rest, spin, reducedMotion }
         ))}
         <circle r={R(WHEEL.rPocketOut)} fill="none" stroke="#d8b460" strokeWidth={0.005} />
         <circle r={R(WHEEL.rPocketIn)} fill="#5a3a22" stroke="#d8b460" strokeWidth={0.008} />
+        {lit ? (
+          <g data-fx="winning-wedge" strokeLinejoin="round">
+            <path d={lit.wedge} fill="#ffad24" fillOpacity={0.34} stroke="#ffa70c" strokeWidth={0.035} strokeOpacity={0.4} />
+            <path d={lit.wedge} fill="none" stroke="#ffe69a" strokeWidth={0.012} />
+          </g>
+        ) : null}
         <circle r={R(0.08)} fill="#6e4a2c" />
         <path d="M -0.21 0 H 0.21 M 0 -0.21 V 0.21" stroke="#e6e9ee" strokeWidth={0.03} strokeLinecap="round" />
         <circle r={0.07} fill="#e6e9ee" stroke="#9aa1ab" strokeWidth={0.008} />
