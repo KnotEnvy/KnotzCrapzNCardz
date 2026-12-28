@@ -1,10 +1,14 @@
 # Knotz Crapz N Cardz
 
-A casino, and the games in it. Each game is a self-contained app under its own
-folder and still runs on its own; [the casino](casino) is the floor they live
-on, and it holds the one bankroll they all share.
+[<img src="TableGames/craps/public/icons/icon-192.png" alt="Knotz Craps game icon" width="88">](https://knotenvy.github.io/KnotzCrapzNCardz/)
 
-**To see it:**
+**[Play Knotz Craps in your browser →](https://knotenvy.github.io/KnotzCrapzNCardz/)**
+
+Take the shooter’s spot at a full craps table: start with a come-out roll, set the point and watch two simulated dice settle on the felt. This is a free game from Hacktivate Nation Studios. All chips are for practice; there are no deposits, cash-outs or prizes.
+
+The link above opens **standalone Craps**. The multi-game floor and other games below are source projects to run locally, not part of the public Pages build.
+
+## Run the casino locally
 
 ```bash
 docker compose up -d --build casino
