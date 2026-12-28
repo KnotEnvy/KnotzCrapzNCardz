@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { applyRoll } from './resolve';
 import {
   atRisk,
+  sameAction,
+  rebuy,
+  refreshWorkingDefaults,
+  halfPressNumber,
+  regressPlaceBets,
+  toggleComeOddsWorking,
   createTable,
   maxOddsFor,
   placeBet,
@@ -1177,5 +1183,98 @@ describe('every wager is taken at a payable multiple', () => {
     s = (res as { state: TableState }).state;
     // 25 is not payable in sixes; it lands on the next multiple up.
     expect(s.bets.find((b) => b.kind === 'PLACE')!.amount).toBe(30);
+  });
+});
+
+describe('dealer adjustments between throws', () => {
+  it('repeats legal wagers in spot units and refuses an empty or closed call', () => {
+    const s = createTable();
+    expect(sameAction(s, 'A', []).ok).toBe(false);
+    const come = { spec: { kind: 'COME' } as const, amount: 10 };
+    expect(sameAction(s, 'A', [come]).ok).toBe(false);
+    const res = sameAction(s, 'A', [come, { spec: { kind: 'PLACE', number: 6 }, amount: 30 }]);
+    if (!res.ok) throw Error(res.reason);
+    expect(res.state.bets.map((b) => b.amount)).toEqual([30]);
+    expect(bank(res.state)).toBe(970);
+  });
+
+  it('adds only the rebuy to buy-in, rack and peak without treating it as a win', () => {
+    const s = bet(createTable(), { kind: 'FIELD' }, 10);
+    const next = rebuy(s, 'A', 500);
+    expect(next.seats.A).toMatchObject({ bankroll: 1490, buyIn: 1500, peak: 1490, totalWagered: 10 });
+    expect(next.seats.B).toBe(s.seats.B);
+    expect(next.bets).toBe(s.bets);
+  });
+
+  it('refreshes the three working defaults independently of the lay', () => {
+    let s = createTable();
+    for (const kind of ['PLACE', 'BUY', 'HARDWAY', 'LAY'] as const) {
+      s = bet(s, { kind, number: 4 }, 20);
+    }
+    expect(s.bets.map((b) => b.working)).toEqual([false, false, false, true]);
+    const refreshed = refreshWorkingDefaults({ ...s, rules: { ...s.rules, placeOffOnComeOut: false } });
+    expect(refreshed.bets.map((b) => b.working)).toEqual([true, true, false, true]);
+    expect(applyRoll(refreshed, soft(8)).state.bets.every((b) => b.working)).toBe(true);
+  });
+
+  it('regresses $44 inside to $22 and leaves other seats, hardways and minimums alone', () => {
+    let s = bet(createTable(), { kind: 'HARDWAY', number: 4 }, 10);
+    s = bet(s, { kind: 'BUY', number: 10 }, 20, 'B');
+    const inside = placeGroup(s, 'A', INSIDE_NUMBERS, 10, 'Inside');
+    if (!inside.ok) throw Error(inside.reason);
+    expect(atRisk(inside.state, 'A')).toEqual(54);
+    const res = regressPlaceBets(inside.state, 'A');
+    if (!res.ok) throw Error(res.reason);
+    expect(bank(res.state)).toEqual(bank(inside.state) + 22);
+    expect(res.state.bets.map((b) => b.amount)).toEqual([10, 20, 5, 6, 6, 5]);
+    expect(regressPlaceBets(res.state, 'A').ok).toBe(false);
+    const other = regressPlaceBets(res.state, 'B');
+    if (!other.ok) throw Error(other.reason);
+    expect(other.state.bets[1].amount).toBe(15);
+    expect(bank(other.state, 'B')).toBe(985);
+  });
+
+  it.each([
+    ['PLACE', 6, 6, 6], ['PLACE', 8, 30, 18], ['BUY', 4, 20, 20], ['PLACE', 9, 25, 20],
+  ] as const)('half presses the paid %s %i in units', (kind, number, amount, increase) => {
+    const s = bet(table({ placeOffOnComeOut: false }), { kind, number }, amount);
+    const hit = applyRoll(s, soft(number));
+    const res = halfPressNumber(hit.state, 'A', number, hit.settlements[0]);
+    if (!res.ok) throw Error(res.reason);
+    expect(res.state.bets[0].amount).toBe(amount + increase);
+    expect(bank(res.state)).toBeCloseTo(bank(hit.state) - increase);
+    expect(bank(res.state)).toBeGreaterThan(bank(s));
+  });
+
+  it.each([false, true])('returns OFF odds and loses WORKING odds on a come-out 7 (working %s)', (working) => {
+    let s = applyRoll(createTable(), soft(6)).state;
+    s = bet(s, { kind: 'COME' }, 10);
+    s = applyRoll(s, soft(8)).state;
+    const odds = setOdds(s, s.bets[0].id, 20);
+    if (!odds.ok) throw Error(odds.reason);
+    expect(toggleComeOddsWorking(odds.state, 'A').ok).toBe(false);
+    s = applyRoll(odds.state, soft(6)).state;
+    expect(s.bets[0].oddsWorking).toBe(false);
+    const change = toggleComeOddsWorking(s, 'A');
+    if (!change.ok) throw Error(change.reason);
+    expect(change.state.bets[0].oddsWorking).toBe(true);
+    const seven = applyRoll(working ? change.state : s, soft(7));
+    expect(seven.record.net.A).toBe(working ? -30 : -10);
+    expect(bank(seven.state)).toBe(working ? 970 : 990);
+    expect(seven.settlements.some((x) => x.type === 'RETURN' && x.credit === 20)).toBe(!working);
+  });
+
+  it('can sleep Don’t Come odds for one come-out without changing the next point', () => {
+    let s = applyRoll(createTable(), soft(5)).state;
+    s = applyRoll(bet(s, { kind: 'DONT_COME' }, 10), soft(10)).state;
+    const odds = setOdds(s, s.bets[0].id, 20);
+    if (!odds.ok) throw Error(odds.reason);
+    s = applyRoll(odds.state, soft(5)).state;
+    expect(s.bets[0].oddsWorking).toBe(true);
+    const off = toggleComeOddsWorking(s, 'A');
+    if (!off.ok) throw Error(off.reason);
+    expect(off.state.bets[0].oddsWorking).toBe(false);
+    expect(applyRoll(off.state, soft(7)).record.net.A).toBe(10);
+    expect(applyRoll(off.state, soft(8)).state.bets[0].oddsWorking).toBe(true);
   });
 });

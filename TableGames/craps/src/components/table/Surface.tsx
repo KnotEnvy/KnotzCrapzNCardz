@@ -37,6 +37,13 @@ export const FELT = {
 export function SurfaceDefs() {
   return (
     <>
+      <pattern id="pyramidRubber" patternUnits="userSpaceOnUse" width="12" height="6" y={FELT.y - 6}>
+        <path fill="#151b19" d="M0 0h12v6H0z" />
+        <path fill="#535951" d="M0 3 6 0l1 3z" />
+        <path fill="#323c35" d="M6 0l6 3H7z" />
+        <path fill="#070c09" d="M7 3h5L6 6z" />
+        <path fill="#262e28" d="M0 3h7L6 6z" />
+      </pattern>
       {/* ---- Wood ---- */}
       <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0%" stopColor="#6b4830" />
@@ -175,6 +182,9 @@ export function TableBed() {
         rx={FELT.rx + BUMPER}
         fill="url(#bumper)"
       />
+
+      <rect x={FELT.x + FELT.rx} y={FELT.y - 6} width={FELT.w - 2 * FELT.rx}
+        height={6} fill="url(#pyramidRubber)" pointerEvents="none" />
 
       {/* Felt */}
       <rect x={FELT.x} y={FELT.y} width={FELT.w} height={FELT.h} rx={FELT.rx} fill="url(#feltFill)" />

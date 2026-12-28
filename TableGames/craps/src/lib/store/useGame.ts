@@ -21,6 +21,10 @@ import {
   OUTSIDE_NUMBERS,
   betSpec,
   createTable,
+  halfPressNumber,
+  regressPlaceBets,
+  toggleComeOddsWorking,
+  wagerChip,
   maxOddsAll,
   placeBet,
   placeGroup,
@@ -238,6 +242,8 @@ interface GameState {
   fastRoll: boolean;
   showHud: boolean;
   soundOn: boolean;
+  ambienceOn: boolean;
+  autoBuyFourTen: boolean;
 
   /* Strategies */
   /** The player's own systems. The seventeen house ones live in code. */
@@ -251,6 +257,10 @@ interface GameState {
 
   /* Transient UI */
   toast: Toast | null;
+  undoStack: TableState[];
+  undoCount: number;
+  /** Kept beyond the visual settlement hold for a later half press. */
+  lastHits: Settlement[];
   /** Bets that came down last roll, per seat, so "same action" can repeat them. */
   lastAction: Record<SeatId, Array<{ spec: BetSpec; amount: number }>>;
 
@@ -282,6 +292,12 @@ interface GameState {
   toggleFastRoll: () => void;
   toggleHud: () => void;
   toggleSound: () => void;
+  toggleAmbience: () => void;
+  toggleAutoBuy: () => void;
+  undo: () => void;
+  halfPress: () => void;
+  regress: () => void;
+  toggleComeOddsWorking: () => void;
   updateRules: (rules: Partial<TableRules>) => void;
   renameSeat: (seat: SeatId, name: string) => void;
   addChips: (seat: SeatId, amount: number) => void;
@@ -314,11 +330,17 @@ export const useGame = create<GameState>()(
     (set, get) => {
       /** Applies an engine result, surfacing any refusal as a toast. */
       const commit = (res: ActionResult, successTone: Toast['tone'] = 'ok') => {
+        if (get().rolling) {
+          toast(set, 'Dice are out', 'warn');
+          return false;
+        }
         if (!res.ok) {
           toast(set, res.reason, 'warn');
           return false;
         }
-        set(() => ({ table: res.state }));
+        if (res.state !== get().table) {
+          set((s) => ({ table: res.state, undoStack: [...s.undoStack.slice(-29), s.table] }));
+        }
         if (res.message) toast(set, res.message, successTone);
         return true;
       };
@@ -386,7 +408,8 @@ export const useGame = create<GameState>()(
       /** Lays down the opening bets after a new session or a fresh assignment. */
       const primeStrategies = (only?: SeatId) => {
         const played = playStrategies(get().table, null, [], { only, force: true });
-        set(() => ({ table: played.table, strategyMemory: played.memory }));
+        // Strategy memory advances with its bets. Do not undo across that boundary.
+        set(() => ({ table: played.table, strategyMemory: played.memory, undoStack: [] }));
         return played.entries;
       };
 
@@ -408,6 +431,11 @@ export const useGame = create<GameState>()(
         fastRoll: false,
         showHud: hudDefault,
         soundOn: true,
+        ambienceOn: false,
+        autoBuyFourTen: false,
+        undoStack: [],
+        undoCount: 0,
+        lastHits: NO_SETTLEMENTS,
 
         customStrategies: [],
         customSeq: 0,
@@ -445,6 +473,8 @@ export const useGame = create<GameState>()(
             table,
             seed,
             sessionStarted: true,
+            undoStack: [],
+            lastHits: NO_SETTLEMENTS,
             animation: null,
             lastRoll: null,
             settlements: [],
@@ -478,8 +508,26 @@ export const useGame = create<GameState>()(
         toggleHud: () => set((s) => ({ showHud: !s.showHud })),
         toggleSound: () => set((s) => ({ soundOn: !s.soundOn })),
 
-        updateRules(rules) {
+        toggleAmbience: () => set((s) => ({ ambienceOn: !s.ambienceOn })),
+        toggleAutoBuy: () => set((s) => ({ autoBuyFourTen: !s.autoBuyFourTen })),
+
+        undo() {
+          const { rolling, undoStack } = get();
+          if (rolling) return;
+          const table = undoStack.at(-1);
+          if (!table) return toast(set, 'No bets to undo', 'warn');
           set((s) => ({
+            table,
+            undoCount: s.undoCount + 1,
+            undoStack: undoStack.slice(0, -1),
+            toast: null,
+          }));
+        },
+
+        updateRules(rules) {
+          if (get().rolling) return;
+          set((s) => ({
+            undoStack: [],
             table: refreshWorkingDefaults({
               ...s.table,
               rules: { ...s.table.rules, ...rules },
@@ -489,6 +537,7 @@ export const useGame = create<GameState>()(
 
         renameSeat(seat, name) {
           set((s) => ({
+            undoStack: [],
             table: {
               ...s.table,
               seats: { ...s.table.seats, [seat]: { ...s.table.seats[seat], name } },
@@ -497,7 +546,7 @@ export const useGame = create<GameState>()(
         },
 
         addChips(seat, amount) {
-          set((s) => ({ table: rebuy(s.table, seat, amount) }));
+          set((s) => ({ table: rebuy(s.table, seat, amount), undoStack: [] }));
           toast(set, `${get().table.seats[seat].name} bought in for $${amount}`, 'ok');
         },
 
@@ -507,13 +556,9 @@ export const useGame = create<GameState>()(
             toast(set, 'Dice are out', 'warn');
             return;
           }
-          // `fromChip` only when the amount really is a rack denomination, so
-          // the six and eight convert their five-dollar units into sixes.
-          commit(
-            placeBet(table, table.activeSeat, spec, amount ?? chip, {
-              fromChip: amount === undefined,
-            }),
-          );
+          commit(amount === undefined
+            ? wagerChip(table, spec, chip, get().autoBuyFourTen).result
+            : placeBet(table, table.activeSeat, spec, amount));
         },
 
         betGroup(group) {
@@ -557,6 +602,23 @@ export const useGame = create<GameState>()(
             return;
           }
           commit(pressNumber(table, table.activeSeat, number, units));
+        },
+
+        halfPress() {
+          const { table, lastHits } = get();
+          const hit = lastHits.find((s) => s.seat === table.activeSeat && table.bets.some((b) => b.id === s.betId));
+          if (!hit?.at.number) return toast(set, 'Half press needs a winning Place or Buy bet', 'warn');
+          commit(halfPressNumber(table, table.activeSeat, hit.at.number, hit));
+        },
+
+        regress() {
+          const { table } = get();
+          commit(regressPlaceBets(table, table.activeSeat));
+        },
+
+        toggleComeOddsWorking() {
+          const { table } = get();
+          commit(toggleComeOddsWorking(table, table.activeSeat));
         },
 
         powerPress() {
@@ -617,7 +679,7 @@ export const useGame = create<GameState>()(
           set((s) => ({
             seatStrategy: { ...s.seatStrategy, [seat]: { ...s.seatStrategy[seat], auto } },
           }));
-          if (auto) primeStrategies(seat);
+          if (auto && !get().rolling) primeStrategies(seat);
         },
 
         runSeatStrategy(seat) {
@@ -637,7 +699,7 @@ export const useGame = create<GameState>()(
             only: target,
             force: true,
           });
-          set(() => ({ table: played.table, strategyMemory: played.memory }));
+          set(() => ({ table: played.table, strategyMemory: played.memory, undoStack: [] }));
 
           const last = played.entries.at(-1);
           if (!last) toast(set, 'Nothing for the strategy to do right now', 'ok');
@@ -740,13 +802,12 @@ export const useGame = create<GameState>()(
               rolling: false,
               pendingRoll: null,
             }));
-            announce(set, settlements, next, roll);
             holdSettlements(set, isSevenOut(next));
             return;
           }
 
           const animation = simulateThrow(roll, () => rng.next());
-          set(() => ({ rolling: true, animation, pendingRoll: roll, settlements: [] }));
+          set(() => ({ rolling: true, animation, pendingRoll: roll, settlements: [], undoStack: [], toast: null }));
 
           clearSettleFallback();
           const expectedMs = (animation.restIndex / 60) * 1000 + 1600;
@@ -769,7 +830,6 @@ export const useGame = create<GameState>()(
             rolling: false,
             pendingRoll: null,
           }));
-          announce(set, settlements, next, roll);
           holdSettlements(set, isSevenOut(next));
         },
 
@@ -802,6 +862,8 @@ export const useGame = create<GameState>()(
         fastRoll: s.fastRoll,
         showHud: s.showHud,
         soundOn: s.soundOn,
+        ambienceOn: s.ambienceOn,
+        autoBuyFourTen: s.autoBuyFourTen,
         // The strategy layer is deliberately outside TableState — the engine
         // has no business knowing a bot is playing — so adding it changed the
         // store's shape without changing the table's, and `version` stays at 3.
@@ -824,6 +886,10 @@ export const useGame = create<GameState>()(
           !!table &&
           typeof table.betSeq === 'number' &&
           typeof table.solo === 'boolean' &&
+          !!table.rules &&
+          Array.isArray(table.atsHits) &&
+          Array.isArray(table.firePoints) &&
+          Array.isArray(table.history) &&
           !!table.stats &&
           Array.isArray(table.stats.totals) &&
           Array.isArray(table.bets) &&
@@ -844,6 +910,11 @@ export const useGame = create<GameState>()(
           ...current,
           ...saved,
           table: usable ? table : current.table,
+          ambienceOn: saved?.ambienceOn === true,
+          autoBuyFourTen: saved?.autoBuyFourTen === true,
+          undoStack: [],
+          undoCount: 0,
+          lastHits: NO_SETTLEMENTS,
           customStrategies: Array.isArray(saved?.customStrategies) ? saved.customStrategies : [],
           customSeq: typeof saved?.customSeq === 'number' ? saved.customSeq : 0,
           seatStrategy,
@@ -887,43 +958,10 @@ function recordAction(
     resolved[bet.seat].push({ spec: betSpec(bet), amount: bet.amount });
   }
 
-  set(() => ({ lastAction: resolved }));
-}
-
-/** Turns the settlement list into one short line of table talk. */
-function announce(
-  set: (fn: (s: GameState) => Partial<GameState>) => void,
-  settlements: Settlement[],
-  table: TableState,
-  roll: Roll,
-) {
-  const last = table.history[table.history.length - 1];
-  const net = settlements.reduce((sum, s) => sum + s.net, 0);
-
-  let headline: string;
-  switch (last.outcome) {
-    case 'NATURAL':
-      headline = roll.total === 7 ? 'Seven, winner!' : 'Yo eleven!';
-      break;
-    case 'CRAPS':
-      headline = roll.total === 12 ? 'Boxcars, craps' : roll.total === 2 ? 'Snake eyes, craps' : 'Ace deuce, craps';
-      break;
-    case 'POINT_ESTABLISHED':
-      headline = `The point is ${roll.total}`;
-      break;
-    case 'POINT_MADE':
-      headline = `${roll.total}! Winner on the point`;
-      break;
-    case 'SEVEN_OUT':
-      headline = 'Seven out, line away';
-      break;
-    default:
-      headline =
-        roll.d1 === roll.d2 && [4, 6, 8, 10].includes(roll.total)
-          ? `Hard ${roll.total}`
-          : `${roll.total}`;
-  }
-
-  const money = net > 0 ? ` +$${Math.round(net).toLocaleString()}` : net < 0 ? ` -$${Math.abs(Math.round(net)).toLocaleString()}` : '';
-  toast(set, headline + money, net > 0 ? 'win' : last.outcome === 'SEVEN_OUT' ? 'warn' : 'ok');
+  set(() => ({
+    lastAction: resolved,
+    lastHits: settlements.filter((s) => s.type === 'WIN' && (s.at.kind === 'PLACE' || s.at.kind === 'BUY')),
+    undoStack: [],
+    toast: null,
+  }));
 }

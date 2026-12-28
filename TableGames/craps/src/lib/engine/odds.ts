@@ -8,6 +8,7 @@
  * money actually paid can never drift apart.
  */
 
+import type { BetSpec } from './table';
 import type {
   AtsKind,
   Bet,
@@ -109,13 +110,13 @@ export function placeEdge(n: PointNumber): number {
   switch (n) {
     case 4:
     case 10:
-      return 0.0667;
+      return 1 / 15;
     case 5:
     case 9:
       return 0.04;
     case 6:
     case 8:
-      return 0.0152;
+      return 1 / 66;
   }
 }
 
@@ -389,7 +390,7 @@ export function propPayout(prop: PropKind, amount: number, roll: Roll): Payout {
 }
 
 /** Human-readable name for a bet, used on chips, the ledger and tooltips. */
-export function betLabel(bet: Bet): string {
+export function betLabel(bet: BetSpec): string {
   switch (bet.kind) {
     case 'PASS':
       return bet.number ? `Pass Line (${bet.number})` : 'Pass Line';
@@ -462,5 +463,127 @@ export function oddsText(bet: Pick<Bet, 'kind' | 'number' | 'prop' | 'hop' | 'at
     }
     default:
       return '1:1';
+  }
+}
+
+/** Odds have no independent felt spot. They attach to a travelled line. */
+export type EdgeSpec = BetSpec | { kind: 'ODDS'; number: PointNumber } | { kind: 'LAY_ODDS'; number: PointNumber };
+export interface BetEdge {
+  /** Expected house take as a fraction of the wager, including pushes. */
+  edge: number;
+  payout: string;
+  note?: string;
+}
+
+// Evaluate the same split stakes the resolver uses. A World seven returns the
+// wager, and a Horn win has already lost the three other legs.
+function propReturns(prop: PropKind) {
+  const stake = betIncrement({ kind: 'PROP', prop });
+  let net = 0;
+  const profits = new Set<number>();
+  for (let total = 2; total <= 12; total++) {
+    const d1 = Math.min(total - 1, 6) as DieFace;
+    const { win, pushed } = propPayout(prop, stake, { d1, d2: (total - d1) as DieFace, total });
+    net += (6 - Math.abs(7 - total)) * (win || (pushed ? 0 : -stake));
+    if (win) profits.add(win);
+  }
+  const wins = [...profits].sort((a, b) => a - b);
+  return {
+    edge: -net / (36 * stake),
+    payout: wins.map((win) => formatRatio([win, stake])).join(' / '),
+    max: wins[wins.length - 1] / stake,
+  };
+}
+
+const PROP_RETURNS = Object.fromEntries(
+  (Object.keys(PROP_LABELS) as PropKind[]).map((prop) => [prop, propReturns(prop)]),
+) as Record<PropKind, ReturnType<typeof propReturns>>;
+
+/**
+ * Per bet made, excluding returned stake. See wizardofodds.com/games/craps/
+ * appendix/1, side-bets/bonus-craps and side-bets/fire-bet (table A).
+ * Our up-front Buy deposit rides until a loss. Use the same per-decision
+ * denominator as stats.sim.test.ts for that house-specific rule.
+ */
+export function betEdge(spec: EdgeSpec, rules: TableRules, amount?: number): BetEdge {
+  const n = spec.number!;
+  switch (spec.kind) {
+    case 'ODDS':
+    case 'LAY_ODDS':
+      return { edge: 0, payout: formatRatio(spec.kind === 'ODDS' ? trueOdds(n) : layOdds(n)) };
+    case 'PASS':
+    case 'COME':
+      return { edge: 7 / 495, payout: '1:1' };
+    case 'DONT_PASS':
+    case 'DONT_COME':
+      return { edge: 3 / 220, payout: '1:1', note: '12 pushes' };
+    case 'PLACE':
+      return { edge: placeEdge(n), payout: oddsText(spec) };
+    case 'BUY':
+    case 'LAY': {
+      const buy = spec.kind === 'BUY';
+      const p = 1 / (1 + ratioValue(trueOdds(n)));
+      // The reference table quotes exact commissions. A live inspector
+      // supplies its payable stack so the $1 floor and rounding are visible.
+      const stake = amount && amount > 0 ? amount : buy ? 100 : 120;
+      const vig = (buy ? buyVig(stake) : layVig(layWinnings(stake, n))) / stake;
+      const edge = rules.vigOnWin ? (buy ? p : 1 - p) * vig
+        : (buy ? 1 - p : 1) * vig / (1 + vig);
+      const timing = rules.vigOnWin ? 'on win' : buy ? 'up front, rides' : 'up front per decision';
+      return { edge, payout: oddsText(spec), note: `Vig on ${buy ? 'stake' : 'winnings'} · ${timing}` };
+    }
+    case 'FIELD': {
+      const two = fieldOdds(2, rules)![0];
+      const twelve = fieldOdds(12, rules)![0];
+      return { edge: (6 - two - twelve) / 36, payout: `1:1 · 2 pays ${two}× · 12 pays ${twelve}×` };
+    }
+    case 'HARDWAY':
+      return { edge: 1 / (n === 6 || n === 8 ? 11 : 9), payout: oddsText(spec) };
+    case 'BIG':
+      return { edge: 1 / 11, payout: '1:1' };
+    case 'PROP': {
+      const { edge, payout } = PROP_RETURNS[spec.prop!];
+      return { edge, payout, note: spec.prop === 'WORLD' ? '7 pushes' : undefined };
+    }
+    case 'HOP': {
+      const pair = spec.hop![0] === spec.hop![1];
+      return { edge: (pair ? 5 : 4) / 36, payout: oddsText(spec) };
+    }
+    case 'FIRE': {
+      const probabilities = [0.008798178440403, 0.001639933138953, 0.00016243474927];
+      const tiers = probabilities.map((_, i) => fireOdds(i + 4)!);
+      const edge = 1 - probabilities.reduce((sum, p, i) => sum + p * (1 + ratioValue(tiers[i])), 0);
+      return { edge, payout: tiers.map(formatRatio).join(' / '), note: '4 / 5 / 6 unique points' };
+    }
+    case 'ATS': {
+      // Probability of completing the set before any seven. The older
+      // 34:1 and 175:1 pay tables have different edges.
+      const p = spec.ats === 'ALL' ? 0.005257704096196 : 0.026353909248646;
+      return { edge: 1 - p * (1 + ratioValue(atsOdds(spec.ats!))), payout: oddsText(spec) };
+    }
+  }
+}
+
+/** Largest single decision profit at this stake, net of any vig taken on a hit. */
+export function potentialWin(spec: BetSpec, amount: number, rules: TableRules): number {
+  const n = spec.number!;
+  switch (spec.kind) {
+    case 'PLACE': return amount * ratioValue(placeOdds(n));
+    case 'BUY': return amount * ratioValue(trueOdds(n)) - (rules.vigOnWin ? buyVig(amount) : 0);
+    case 'LAY': {
+      const win = layWinnings(amount, n);
+      return win - layVig(win);
+    }
+    case 'BIG':
+    case 'PASS':
+    case 'COME':
+    case 'DONT_PASS':
+    case 'DONT_COME': return amount;
+    case 'FIELD': return amount * Math.max(fieldOdds(2, rules)![0], fieldOdds(12, rules)![0]);
+    case 'PROP': return amount * PROP_RETURNS[spec.prop!].max;
+    case 'HOP': return amount * ratioValue(hopOdds(...spec.hop!));
+    case 'HARDWAY': return amount * ratioValue(hardwayOdds(n as 4 | 6 | 8 | 10));
+    case 'ATS': return amount * ratioValue(atsOdds(spec.ats!));
+    case 'FIRE': return amount * ratioValue(fireOdds(6)!);
   }
 }

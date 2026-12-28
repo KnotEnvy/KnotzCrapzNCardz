@@ -5,17 +5,18 @@
  *
  * No physics runs here. The tumble was solved before the throw started (see
  * `lib/dice/simulate`), so this component is a playback head: it walks the
- * recorded poses at sixty frames a second, fires a clack whenever a die
- * reverses direction against a surface, and tells the store to settle up the
+ * recorded poses at sixty frames a second, plays the recorded
+ * contact impulses, and tells the store to settle up the
  * moment both dice come to rest.
  */
 
-import { PerspectiveCamera } from '@react-three/drei';
+import { Environment, Lightformer, PerspectiveCamera } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as React from 'react';
 import * as THREE from 'three';
-import { diceClack } from '@/lib/audio';
-import { TABLE, type RollAnimation } from '@/lib/dice/simulate';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { diceClack, diceClink, diceWallBounce } from '@/lib/audio';
+import { TABLE, MATERIAL_ORDER, type RollAnimation } from '@/lib/dice/simulate';
 import { useGame } from '@/lib/store/useGame';
 import type { DieFace } from '@/lib/engine/types';
 
@@ -57,76 +58,92 @@ const PIPS: Record<DieFace, Array<[number, number]>> = {
   ],
 };
 
-/** Casino dice: translucent crimson with flush-filled white pips. */
-function faceTexture(value: DieFace): THREE.CanvasTexture {
-  const S = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = S;
-  canvas.height = S;
-  const g = canvas.getContext('2d')!;
-
-  g.fillStyle = '#c1122c';
-  g.fillRect(0, 0, S, S);
-
-  // A little depth so the faces are not flat colour under the key light.
-  const sheen = g.createRadialGradient(S * 0.34, S * 0.28, S * 0.05, S * 0.5, S * 0.5, S * 0.78);
-  sheen.addColorStop(0, 'rgba(255,255,255,0.13)');
-  sheen.addColorStop(1, 'rgba(90,0,12,0.32)');
-  g.fillStyle = sheen;
-  g.fillRect(0, 0, S, S);
-
-  const r = S * 0.082;
-  for (const [px, py] of PIPS[value]) {
-    const x = px * S;
-    const y = py * S;
-    // Pips are drilled and filled, so they sit very slightly proud.
-    g.beginPath();
-    g.arc(x, y + r * 0.16, r, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(60,0,10,0.55)';
-    g.fill();
-    g.beginPath();
-    g.arc(x, y, r, 0, Math.PI * 2);
-    g.fillStyle = '#fbf7f0';
-    g.fill();
+/** The fill is opaque even where the ruby body transmits the lamp. */
+function faceMaterial(value: DieFace) {
+  const size = 512;
+  const surface = document.createElement('canvas');
+  const mask = document.createElement('canvas');
+  surface.width = surface.height = mask.width = mask.height = size;
+  const paint = surface.getContext('2d')!;
+  const resin = mask.getContext('2d')!;
+  const ruby = paint.createRadialGradient(188, 155, 24, 256, 256, 354);
+  ruby.addColorStop(0, '#ee1332');
+  ruby.addColorStop(0.65, '#bc001c');
+  ruby.addColorStop(1, '#770011');
+  paint.fillStyle = ruby;
+  paint.fillRect(0, 0, size, size);
+  // Thin bands of red light just inside the polished bevel.
+  for (const [width, ink] of [[28, '#ff14334d'], [13, '#ff454d88'], [5, '#ffbaa4']] as const) {
+    paint.lineWidth = width;
+    paint.strokeStyle = ink;
+    paint.strokeRect(0, 0, size, size);
   }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.anisotropy = 8;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  resin.fillStyle = '#fff';
+  resin.fillRect(0, 0, size, size);
+  resin.fillStyle = '#000';
+  const r = size * 0.091;
+  for (const [px, py] of PIPS[value]) {
+    const x = px * size;
+    const y = py * size;
+    const ivory = paint.createRadialGradient(x, y + 3, r * 0.73, x, y, r);
+    ivory.addColorStop(0, '#fffdf3');
+    ivory.addColorStop(0.88, '#f5ebdc');
+    ivory.addColorStop(1, '#a69089');
+    paint.beginPath();
+    paint.arc(x, y, r, 0, Math.PI * 2);
+    paint.strokeStyle = '#6e0016';
+    paint.lineWidth = 7;
+    paint.stroke();
+    paint.fillStyle = ivory;
+    paint.fill();
+    resin.beginPath();
+    resin.arc(x, y, r + 3, 0, Math.PI * 2);
+    resin.fill();
+  }
+  const map = new THREE.CanvasTexture(surface);
+  const transmissionMap = new THREE.CanvasTexture(mask);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = transmissionMap.anisotropy = 8;
+  return new THREE.MeshPhysicalMaterial({
+    map,
+    emissiveMap: map,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.2,
+    roughness: 0.2,
+    clearcoat: 1,
+    clearcoatRoughness: 0.06,
+    // Three's legacy reflectivity setter rewrites IOR (0.9 would produce
+    // 2.125). Use the independent dielectric reflection strength instead.
+    ior: 1.5,
+    specularIntensity: 0.9,
+    envMapIntensity: 1.1,
+    transmissionMap,
+    transmission: 0.16,
+    thickness: 0.8,
+    attenuationColor: new THREE.Color('#dd0024'),
+    attenuationDistance: 1.2,
+  });
 }
 
-/**
- * BoxGeometry orders its material groups +X, -X, +Y, -Y, +Z, -Z. The simulator
- * decides which face is up by the same axis convention, so the two have to
- * agree here or every roll would read wrong.
- */
-const MATERIAL_ORDER: DieFace[] = [1, 6, 2, 5, 3, 4];
-
-function useDieMaterials() {
-  return React.useMemo(() => {
-    const mats = MATERIAL_ORDER.map(
-      (face) =>
-        new THREE.MeshPhysicalMaterial({
-          map: faceTexture(face),
-          // Casino dice are polished to a near-mirror finish, which is most of
-          // why they read as glass rather than plastic. The clearcoat is what
-          // carries that: a tight, bright specular sitting on top of a fairly
-          // matte crimson body.
-          roughness: 0.19,
-          metalness: 0,
-          // Clearcoat is kept well under 1. There is no environment map in this
-          // scene, so a full-strength coat has nothing to reflect and only
-          // costs the diffuse its brightness — the dice go dark rather than
-          // glossy. Verified on screen, not from the numbers.
-          clearcoat: 0.8,
-          clearcoatRoughness: 0.12,
-          reflectivity: 0.5,
-        }),
-    );
-    return mats;
-  }, []);
-}
+const Studio = React.memo(function Studio() {
+  return (
+    <Environment resolution={256} frames={1} background={false}>
+      <color attach="background" args={['#201813']} />
+      {[-1, 1].map((side) => (
+        <React.Fragment key={side}>
+          <Lightformer form="rect" color="#fff2dc" intensity={2.8} scale={[5.2, 1.35]}
+            position={[side * 3.1, 7, 0.6]} rotation={[Math.PI / 2, 0, 0]} />
+          <Lightformer form="rect" color="#ffce88" intensity={0.75} scale={[6, 2.5]}
+            position={[side * 6, 2, 0]} rotation={[0, -side * Math.PI / 2, 0]} />
+        </React.Fragment>
+      ))}
+      <Lightformer form="rect" color="#fff2d1" intensity={0.5} scale={[13, 1]}
+        position={[0, 3, -7]} />
+      <Lightformer form="rect" color="#238257" intensity={0.36} scale={[18, 14]}
+        position={[0, -3, 0]} rotation={[-Math.PI / 2, 0, 0]} />
+    </Environment>
+  );
+});
 
 /* ------------------------------------------------------------------ *
  * Contact shadow
@@ -185,8 +202,24 @@ const SETTLE_HOLD_MS = 260;
 const DICE_Z_OFFSET = 2.4;
 const DICE_X_OFFSET = -2.7;
 
-function Dice({ animation, onSettled }: { animation: RollAnimation | null; onSettled: () => void }) {
-  const materials = useDieMaterials();
+function Dice({ animation, rolling, onSettled }: {
+  animation: RollAnimation;
+  rolling: boolean;
+  onSettled: () => void;
+}) {
+  const materials = React.useMemo(() => MATERIAL_ORDER.map(faceMaterial), []);
+  const geometry = React.useMemo(() => {
+    const side = TABLE.dieHalf * 2;
+    return new RoundedBoxGeometry(side, side, side, 2, 0.022);
+  }, []);
+  React.useEffect(() => () => {
+    geometry.dispose();
+    for (const material of materials) {
+      material.map?.dispose();
+      material.transmissionMap?.dispose();
+      material.dispose();
+    }
+  }, [geometry, materials]);
   // One material per blob: opacity is written per die every frame, so a shared
   // instance would leave both dice wearing whichever one was updated last.
   const blobMaterials = useContactBlobs(2);
@@ -196,36 +229,18 @@ function Dice({ animation, onSettled }: { animation: RollAnimation | null; onSet
   const blobB = React.useRef<THREE.Mesh>(null);
   const clock = React.useRef(0);
   const settledAt = React.useRef<number | null>(null);
-  const lastImpactFrame = React.useRef(-10);
-  const soundOn = useGame((s) => s.soundOn);
-
-  /** Frames where a die reverses vertically: that is a bounce. */
-  const impacts = React.useMemo(() => {
-    if (!animation) return new Set<number>();
-    const set = new Set<number>();
-    const { frames } = animation;
-    for (let i = 2; i < frames.length; i++) {
-      for (const key of ['a', 'b'] as const) {
-        const y0 = frames[i - 2][key].p[1];
-        const y1 = frames[i - 1][key].p[1];
-        const y2 = frames[i][key].p[1];
-        if (y1 < y0 && y2 >= y1 && y1 < TABLE.dieHalf * 3) set.add(i);
-      }
-    }
-    return set;
-  }, [animation]);
-
-  React.useEffect(() => {
+  const nextImpact = React.useRef(0);
+  React.useLayoutEffect(() => {
     clock.current = 0;
     settledAt.current = null;
-    lastImpactFrame.current = -10;
+    nextImpact.current = 0;
   }, [animation]);
 
   useFrame((_, delta) => {
-    if (!animation || !a.current || !b.current) return;
+    if (!a.current || !b.current) return;
 
     clock.current += delta * 60;
-    const index = Math.min(Math.floor(clock.current), animation.restIndex);
+    const index = rolling ? Math.min(Math.floor(clock.current), animation.restIndex) : animation.restIndex;
     const frame = animation.frames[index];
 
     a.current.position.fromArray(frame.a.p);
@@ -236,11 +251,19 @@ function Dice({ animation, onSettled }: { animation: RollAnimation | null; onSet
     applyContact(blobA.current, frame.a.p, TABLE.dieHalf);
     applyContact(blobB.current, frame.b.p, TABLE.dieHalf);
 
-    if (soundOn && index > lastImpactFrame.current + 3 && impacts.has(index)) {
-      lastImpactFrame.current = index;
-      // Earlier bounces in a throw carry more energy than the last few taps.
-      const progress = index / Math.max(1, animation.restIndex);
-      diceClack(0.95 - progress * 0.7);
+    if (!rolling) return;
+    // A slow frame can cross several contacts. Consume each exactly once,
+    // even when muted, so unmuting never replays a previous bounce.
+    const { impacts } = animation;
+    while (nextImpact.current < impacts.length && impacts[nextImpact.current].frame <= index) {
+      const { surface, force, xNorm, frame } = impacts[nextImpact.current++];
+      if (index - frame > 6) continue; // tab resumed after a long pause
+      switch (surface) {
+        case 'FELT': diceClack(force, xNorm); break;
+        case 'PYRAMID_WALL': diceWallBounce(force, xNorm); break;
+        case 'DIE_TO_DIE': diceClink(force, xNorm); break;
+        case 'SIDE_RAIL': diceWallBounce(force * 0.55, xNorm); break;
+      }
     }
 
     if (index >= animation.restIndex) {
@@ -253,7 +276,6 @@ function Dice({ animation, onSettled }: { animation: RollAnimation | null; onSet
   });
 
   const half = TABLE.dieHalf;
-  const size: [number, number, number] = [half * 2, half * 2, half * 2];
   return (
     <>
       {/* Written out rather than mapped: collecting the two refs into an array
@@ -265,49 +287,8 @@ function Dice({ animation, onSettled }: { animation: RollAnimation | null; onSet
       <mesh ref={blobB} material={blobMaterials[1]} rotation={[-Math.PI / 2, 0, 0]}>
         <circleGeometry args={[half * 1.5, 24]} />
       </mesh>
-      <mesh ref={a} material={materials} castShadow receiveShadow>
-        <boxGeometry args={size} />
-      </mesh>
-      <mesh ref={b} material={materials} castShadow receiveShadow>
-        <boxGeometry args={size} />
-      </mesh>
-    </>
-  );
-}
-
-/** The dice at rest from the previous throw, so the table is never empty. */
-function RestingDice({ animation }: { animation: RollAnimation | null }) {
-  const materials = useDieMaterials();
-  // Resting dice never move, so their blobs never change weight and one shared
-  // material is right.
-  const [blobMaterial] = useContactBlobs(1);
-  const half = TABLE.dieHalf;
-  if (!animation) return null;
-  const frame = animation.frames[animation.restIndex];
-  return (
-    <>
-      {([frame.a, frame.b] as const).map((pose, i) => (
-        <mesh
-          key={`blob-${i}`}
-          material={blobMaterial}
-          position={[pose.p[0], 0.015, pose.p[2]]}
-          rotation={[-Math.PI / 2, 0, 0]}
-        >
-          <circleGeometry args={[half * 1.5, 24]} />
-        </mesh>
-      ))}
-      {([frame.a, frame.b] as const).map((pose, i) => (
-        <mesh
-          key={i}
-          material={materials}
-          position={pose.p}
-          quaternion={new THREE.Quaternion(...pose.q)}
-          castShadow
-          receiveShadow
-        >
-          <boxGeometry args={[half * 2, half * 2, half * 2]} />
-        </mesh>
-      ))}
+      <mesh ref={a} geometry={geometry} material={materials} castShadow receiveShadow />
+      <mesh ref={b} geometry={geometry} material={materials} castShadow receiveShadow />
     </>
   );
 }
@@ -375,6 +356,7 @@ export function DiceStage() {
         style={{ pointerEvents: 'none', background: 'transparent' }}
       >
         <Rig />
+        <Studio />
         {/* Enough fill to read the pips in shadow, not so much that the
             crimson washes out to pink under the key light. */}
         <ambientLight intensity={0.42} />
@@ -405,11 +387,7 @@ export function DiceStage() {
             <shadowMaterial opacity={0.42} />
           </mesh>
 
-          {rolling && animation ? (
-            <Dice animation={animation} onSettled={settleDice} />
-          ) : (
-            <RestingDice animation={animation} />
-          )}
+          {animation && <Dice animation={animation} rolling={rolling} onSettled={settleDice} />}
         </group>
       </Canvas>
     </div>

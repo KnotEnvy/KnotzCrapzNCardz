@@ -16,6 +16,7 @@ import {
   layWinnings,
   maxLayOdds,
   maxPassOdds,
+  potentialWin,
   snapDownToIncrement,
   snapToIncrement,
 } from './odds';
@@ -28,6 +29,7 @@ import type {
   PointNumber,
   PropKind,
   SeatId,
+  Settlement,
   TableRules,
   TableState,
 } from './types';
@@ -703,4 +705,101 @@ export function refreshWorkingDefaults(state: TableState): TableState {
   return produce(state, (draft) => {
     applyPhaseDefaults(draft.bets, draft.phase === 'COME_OUT', draft.rules);
   });
+}
+
+/** A rack click and its preview take the same path through chip sizing and
+ * affordability. Never convert a short rack's sub-$20 wager to a Buy. */
+export function wagerChip(
+  state: TableState, spec: BetSpec, chip: number, autoBuyFourTen: boolean,
+): { spec: BetSpec; result: ActionResult } {
+  const seat = state.activeSeat;
+  const result = placeBet(state, seat, spec, chip, { fromChip: true });
+  if (!autoBuyFourTen || !state.rules.vigOnWin || spec.kind !== 'PLACE' ||
+      (spec.number !== 4 && spec.number !== 10) || !result.ok) return { spec, result };
+
+  const placed = seatBetOn(result.state, seat, spec)!;
+  const buy: BetSpec = { kind: 'BUY', number: spec.number };
+  const existing = seatBetOn(state, seat, buy);
+  if (placed.amount + (existing?.amount ?? 0) < 20) return { spec, result };
+  if (existing && existing.amount + placed.amount > state.rules.maxBet) {
+    return { spec: buy, result: refuse(`Table maximum is $${state.rules.maxBet}`) };
+  }
+  if (existing && existing.working !== placed.working && seatBetOn(state, seat, spec)) {
+    return { spec, result: refuse('Place and Buy must both be ON or both OFF to combine') };
+  }
+  // Rebook the existing stack in place so the seat is charged only the
+  // addition. An explicit working override stays with the stack.
+  const next = produce(result.state, (draft) => {
+    const index = indexOfBet(result.state.bets, placed.id);
+    if (existing) {
+      draft.bets[indexOfBet(result.state.bets, existing.id)].amount += placed.amount;
+      draft.bets.splice(index, 1);
+    } else {
+      draft.bets[index].kind = 'BUY';
+    }
+  });
+  const message = `Auto-Buy ${spec.number} · $${placed.amount + (existing?.amount ?? 0)} at true odds, vig only on wins`;
+  return { spec: buy, result: { ok: true, state: next, message } };
+}
+
+/** Round half the actual win to the nearest playable unit. The caller may
+ * retain the winning settlement across subsequent stack edits. */
+export function halfPressNumber(
+  state: TableState,
+  seat: SeatId,
+  number: PointNumber,
+  hit?: Pick<Settlement, 'betId' | 'net'>,
+): ActionResult {
+  const bet = hit ? state.bets[indexOfBet(state.bets, hit.betId)] : numberBet(state, seat, number);
+  if (!bet || bet.seat !== seat || bet.number !== number ||
+      (bet.kind !== 'PLACE' && bet.kind !== 'BUY')) return refuse(`Nothing to half press on the ${number}`);
+  const profit = hit?.net ?? potentialWin(bet, bet.amount, state.rules);
+  const unit = betIncrement(bet);
+  const increase = Math.max(1, Math.round(profit / (2 * unit))) * unit;
+  const result = placeBet(state, seat, betSpec(bet), increase);
+  if (!result.ok) return result;
+  const amount = seatBetOn(result.state, seat, betSpec(bet))!.amount;
+  return { ...result, message: `Half press · ${number} to $${amount}` };
+}
+
+/** One unit off each number, keeping the minimum in that spot's own units. */
+export function regressPlaceBets(state: TableState, seat: SeatId): ActionResult {
+  let next = state;
+  for (const bet of state.bets) {
+    if (bet.seat !== seat || (bet.kind !== 'PLACE' && bet.kind !== 'BUY')) continue;
+    const unit = betIncrement(bet);
+    const target = Math.max(snapToIncrement(state.rules.minBet, unit), bet.amount - unit);
+    if (target >= bet.amount) continue;
+    const result = setBetAmount(next, bet.id, target);
+    if (result.ok) next = result.state;
+  }
+  if (next === state) return refuse('No Place or Buy bets above minimum');
+  const returned = next.seats[seat].bankroll - state.seats[seat].bankroll;
+  return { ok: true, state: next, message: `Regressed · $${returned} back in the rack` };
+}
+
+export function comeOddsStatus(state: TableState, seat: SeatId) {
+  if (state.phase !== 'COME_OUT') return null;
+  let working = false;
+  let off = false;
+  for (const b of state.bets) {
+    if (b.seat !== seat || !b.odds || (b.kind !== 'COME' && b.kind !== 'DONT_COME')) continue;
+    if (b.oddsWorking) working = true;
+    else off = true;
+  }
+  return working ? (off ? 'Mixed' : 'Working') : off ? 'Off' : null;
+}
+
+export function toggleComeOddsWorking(state: TableState, seat: SeatId): ActionResult {
+  const status = comeOddsStatus(state, seat);
+  if (!status) return refuse('No Come odds on this come-out');
+  const working = status !== 'Working';
+  const next = produce(state, (draft) => {
+    state.bets.forEach((bet, i) => {
+      if (bet.seat === seat && bet.odds && (bet.kind === 'COME' || bet.kind === 'DONT_COME')) {
+        draft.bets[i].oddsWorking = working;
+      }
+    });
+  });
+  return { ok: true, state: next, message: `Come and Don’t Come odds ${working ? 'WORKING' : 'OFF'}` };
 }

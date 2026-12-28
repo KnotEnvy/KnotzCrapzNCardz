@@ -10,6 +10,7 @@
 
 import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from 'motion/react';
 import * as React from 'react';
+import { LiveLayout } from './LiveLayout';
 import { ChipStack } from './Chip';
 import {
   AreaFlashes,
@@ -36,10 +37,10 @@ import {
   type Rect,
 } from './layout';
 import { FeltClip, SurfaceDefs, TableBed, TableLight } from './Surface';
-import { placeEdge, placeOdds, formatRatio } from '@/lib/engine/odds';
-import { canBet, canTakeDown, maxOddsFor, type BetSpec } from '@/lib/engine/table';
+import { placeOdds, formatRatio } from '@/lib/engine/odds';
+import { canBet, canTakeDown, maxOddsFor, seatBetOn, type BetSpec } from '@/lib/engine/table';
 import { useGame, type NumberMode } from '@/lib/store/useGame';
-import type { Bet, DieFace, PointNumber, SeatId } from '@/lib/engine/types';
+import type { DieFace, PointNumber, SeatId } from '@/lib/engine/types';
 
 const SEAT_RING: Record<SeatId, string> = { A: '#f0b429', B: '#38bdf8' };
 
@@ -75,7 +76,11 @@ const PROP_PAIR: Record<string, [DieFace, DieFace]> = {
   TWELVE: [6, 6],
 };
 
-export function Felt({ onOpenHop }: { onOpenHop: () => void }) {
+export function Felt({ onOpenHop, onInspect }: {
+  onOpenHop: () => void;
+  onInspect: (spec: BetSpec | null) => void;
+}) {
+  const autoBuy = useGame((s) => s.autoBuyFourTen);
   const table = useGame((s) => s.table);
   const numberMode = useGame((s) => s.numberMode);
   const settlements = useGame((s) => s.settlements);
@@ -152,6 +157,14 @@ export function Felt({ onOpenHop }: { onOpenHop: () => void }) {
       // under it so the chip and its track finish together.
       ({ duration: TRAVEL_MS / 1000, ease: [0.32, 0.72, 0.28, 1] } as const);
 
+  const removeAt = (zone: HitZone) => {
+    if (rolling || zone.area.action) return;
+    const held = seatBetOn(table, table.activeSeat, zone.spec) ??
+      (autoBuy && zone.spec.kind === 'PLACE' && (zone.spec.number === 4 || zone.spec.number === 10)
+        ? seatBetOn(table, table.activeSeat, { kind: 'BUY', number: zone.spec.number }) : undefined);
+    if (held) clearBet(held.id);
+  };
+
   const handleZone = (zone: HitZone) => {
     if (zone.area.action === 'OPEN_HOP') {
       onOpenHop();
@@ -213,7 +226,7 @@ export function Felt({ onOpenHop }: { onOpenHop: () => void }) {
     return out;
   }, [numberMode]);
 
-  const betsFor = (predicate: (b: Bet) => boolean) => table.bets.filter(predicate);
+
 
   return (
     <motion.div className="h-full w-full" animate={shake}>
@@ -247,6 +260,7 @@ export function Felt({ onOpenHop }: { onOpenHop: () => void }) {
             shaded along with the cloth it sits in, and a layout that stays
             uniformly bright while the felt falls away reads as a sticker. */}
         <TableLight />
+        <LiveLayout table={table} />
 
         {/* ---- The ON / OFF puck ---- */}
         <Puck point={table.point} />
@@ -267,24 +281,35 @@ export function Felt({ onOpenHop }: { onOpenHop: () => void }) {
                 className={
                   blocked ? 'hit hit--blocked' : `hit hit--${zone.tone === 'dont' ? 'dont' : 'right'}`
                 }
-                onClick={() => !blocked && handleZone(zone)}
+                data-zone={zone.id}
+                onPointerEnter={() => onInspect(zone.spec)}
+                onPointerLeave={() => onInspect(null)}
+                onFocus={() => onInspect(zone.spec)}
+                onBlur={() => onInspect(null)}
+                onClick={(e) => {
+                  if (e.shiftKey) removeAt(zone);
+                  else if (!blocked) handleZone(zone);
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  removeAt(zone);
+                }}
                 role="button"
-                tabIndex={blocked ? -1 : 0}
+                aria-disabled={blocked}
+                tabIndex={rolling ? -1 : 0}
                 onKeyDown={(e) => {
-                  if (blocked) return;
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    handleZone(zone);
+                    if (e.shiftKey) removeAt(zone);
+                    else if (!blocked) handleZone(zone);
                   }
                 }}
                 aria-label={
                   blocked
                     ? `${zone.name} — ${avail.reason ?? 'dice are out'}`
-                    : `Bet ${'$'}${chip} on ${zone.name}`
+                    : zone.area.action ? 'Open hop bets' : `Bet $${chip} on ${zone.name}`
                 }
-              >
-                <title>{blocked ? (avail.reason ?? 'Dice are out') : describeZone(zone)}</title>
-              </rect>
+              />
             );
           })}
         </g>
@@ -298,7 +323,7 @@ export function Felt({ onOpenHop }: { onOpenHop: () => void }) {
 
         {/* ---- Chips ---- */}
         <g>
-          {betsFor(() => true).map((bet) => {
+          {table.bets.map((bet) => {
             const base = anchorFor(bet);
             const nudge = seatOffset(bet.seat);
             const at = { x: base.x + nudge.x, y: base.y + nudge.y };
@@ -353,7 +378,8 @@ export function Felt({ onOpenHop }: { onOpenHop: () => void }) {
                       onClick={(e) => {
                         e.stopPropagation();
                         if (rolling) return;
-                        if (maxOdds > 0) adjustOdds(bet.id, Math.min(maxOdds, bet.odds + chip));
+                        if (e.shiftKey) clearBet(bet.id);
+                        else if (maxOdds > 0) adjustOdds(bet.id, Math.min(maxOdds, bet.odds + chip));
                       }}
                       onContextMenu={(e) => {
                         e.preventDefault();
@@ -385,7 +411,10 @@ export function Felt({ onOpenHop }: { onOpenHop: () => void }) {
                         ring={ring}
                         r={15}
                         off={!bet.oddsWorking}
-                        title={`Odds $${bet.odds} — right-click to take down`}
+                        title={`Odds $${bet.odds} — right-click or Shift-click to take down`}
+                        onClick={(e) => {
+                          if (e.shiftKey && !rolling) adjustOdds(bet.id, 0);
+                        }}
                         onContextMenu={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
@@ -491,32 +520,6 @@ const PrintedLayout = React.memo(function PrintedLayout() {
     </g>
   );
 });
-
-/**
- * Tooltip text. Box numbers quote the house edge, because the whole point of
- * knowing place-6 pays 7:6 is knowing what that costs you. Each band of a box
- * number says what that band actually does, which is the whole reason for
- * splitting the cell up in the first place.
- */
-function describeZone(zone: HitZone): string {
-  const { area, spec } = zone;
-  const n = spec.number as PointNumber | undefined;
-  if (n !== undefined) {
-    if (spec.kind === 'PLACE') {
-      return `Place ${n} — pays ${formatRatio(placeOdds(n))}, house edge ${(placeEdge(n) * 100).toFixed(2)}%`;
-    }
-    if (spec.kind === 'BUY') {
-      return `Buy the ${n} — true odds, less a five percent commission`;
-    }
-    if (spec.kind === 'LAY') {
-      return `Lay the ${n} — true odds against, betting the seven comes first`;
-    }
-  }
-  if (area.callName) {
-    return `${area.callName}${area.sub && area.sub !== 'horn high' ? ` · ${area.sub}` : ''}`;
-  }
-  return `${area.label}${area.sub ? ` · ${area.sub}` : ''}`;
-}
 
 /* ------------------------------------------------------------------ *
  * Printed artwork per area
@@ -866,17 +869,6 @@ function FieldArt() {
           </g>
         );
       })}
-      <text className="felt-text felt-text--muted" x={startX} y={row.y + 92} fontSize={9}>
-        PAYS DOUBLE
-      </text>
-      <text
-        className="felt-text felt-text--muted"
-        x={startX + (nums.length - 1) * STEP}
-        y={row.y + 92}
-        fontSize={9}
-      >
-        PAYS TRIPLE
-      </text>
     </g>
   );
 }

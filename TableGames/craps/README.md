@@ -35,21 +35,26 @@ exactly as they would in a casino.
 
 | Key | Does |
 | --- | --- |
-| `Space` / `Enter` | Roll the dice |
+| `Space` / `Enter` | Roll the dice or activate the focused control |
 | `1` … `7` | Pick a chip, cheapest first |
 | `A` / `B` | Arm seat A or seat B |
 | `O` | Take or lay full odds behind every line bet |
 | `H` | Show or hide the stats panel |
 | `S` | Run the armed seat's strategy once |
+| `Z` | Undo the last betting action before a throw |
+| `?` / `Esc` | Open Quick Help / close a dialog |
 
 Click a betting area to put the armed chip on it. Click a chip already on the
-felt to add odds behind it; right-click a chip to take it down.
+felt to add odds behind it. Right-click or Shift-click a stack to take it down.
+The inspector follows mouse hover and keyboard focus, showing the payable
+stake, maximum profit and edge. The **?** guide lists the table prices and
+explains the stick calls. This is free play with no cash value.
 
 Each box number is divided into three bands, the way a dealer divides it. The
 top band, under **LAY**, lays against the number; the bottom band, under
 **PLACE**, places it; the number itself takes whatever the **Place / Buy / Lay**
 switch has armed. Hovering tints the band you are about to bet, warm for the
-right side and cool for the don't side, and the tooltip names the bet and quotes
+right side and cool for the don't side, and the inspector names the bet and quotes
 the house edge. `D/C` and `COME` mark where a travelling bet's chips come to
 rest, so you can always find your money.
 
@@ -86,7 +91,9 @@ Everything a real layout carries:
 
 - **Line bets** — pass, don't pass, come, don't come, all with odds behind them
   at the table's maximum (1x through 100x, 3-4-5x by default). Come bets travel
-  to their number and are protected on the come-out seven, as they should be.
+  to their number. The flat Come bet stays live on the come-out. Its odds
+  default off, while Don’t Come odds default on. Use **Come odds** to turn
+  both on or off for that come-out.
 - **Box numbers** — place, buy (true odds less 5%), and lay against.
 - **Field**, **Big 6 / Big 8**, and the **hardways**.
 - **Propositions** — any seven, any craps, the four horn numbers, the four
@@ -106,7 +113,22 @@ not $150.
 the eight rolls the buttons read `Press 8` and `Power 8`. Press adds one payable
 unit; power press doubles it. Neither one reaches across the rest of the layout.
 
-Also there: max odds, same action, all on, all off, and take down.
+**Half Press** uses half the last Place or Buy profit, rounded to the nearest
+unit with a one-unit minimum. **Regress** returns one unit per Place or Buy
+above the minimum. **Undo** remembers up to 30 manual betting actions. Its
+history clears on a roll, reload, new session, credit, rules edit or strategy run.
+
+**Auto-Buy 4 & 10** in House rules converts Place clicks at $20 or more when
+the table takes commission on a win. The inspector includes the rounded fee
+for the actual wager. The reference table assumes an exact 5% fee.
+
+The speaker button mutes all table sounds. **Ambience** adds quiet room
+tone and starts off. Impact sounds follow the recorded dice contacts.
+
+The lit strip below the layout tracks Small, Tall and All until any seven,
+and distinct Fire points until a seven out. The [ATS pay table](https://wizardofodds.com/games/craps/side-bets/bonus-craps/)
+uses 30 to 1 and 150 to 1 here, giving edges of 18.30% and 20.61%.
+The [Fire pay table](https://wizardofodds.com/games/craps/side-bets/fire-bet/) uses 24, 249 and 999 to 1 for a 20.76% edge.
 
 ## Strategies
 

@@ -346,3 +346,205 @@ body {
     transform: rotate(0deg);
   }
 }
+
+/* A fixed track for each control keeps the shooting lane stable on hover. */
+.topbar {
+  white-space: nowrap;
+}
+.top-actions button {
+  height: 32px;
+}
+.top-actions [aria-pressed='true'],
+.action-bar .undo:enabled,
+.action-bar .odds-switch[aria-pressed='true'] {
+  border-color: #ad913f80;
+  color: var(--color-brass-300);
+  background: #342d1c;
+}
+.play-area {
+  position: relative;
+  display: grid;
+  min-height: 0;
+  min-width: 0;
+  grid-template-rows: auto 36px minmax(0, 1fr) 62px auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.seat-card {
+  padding-block: 6px;
+}
+.seat-info {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+}
+.seat-info > :nth-child(3) {
+  grid-column: 2;
+  text-align: right;
+  color: var(--color-pit-300);
+}
+.seat-strategy {
+  grid-area: 2 / 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+.seat-strategy > span {
+  min-width: 0;
+  color: var(--color-pit-300);
+}
+.stickman {
+  background: linear-gradient(105deg, #2d2516, #16191e 60%, #1b2027);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.stickman > strong:first-of-type {
+  font: 600 16px var(--font-display);
+  letter-spacing: .035em;
+}
+.rack-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+.roll-button {
+  width: clamp(152px, 14vw, 224px);
+}
+.inspector {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 9px;
+  border: 1px solid #e2bd503d;
+  background: #1b1c1c;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.inspector strong {
+  color: var(--color-brass-300);
+  display: block;
+}
+.inspector-hint,
+.inspector.idle span {
+  display: block;
+  color: var(--color-pit-300);
+  font-size: 10px;
+}
+.inspector.idle {
+  border-color: transparent;
+  background: transparent;
+}
+.action-bar {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 6px;
+}
+.action-bar:has(.odds-switch) {
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+}
+.number-mode, .odds-switch, .action-bar .undo {
+  grid-column: span 2;
+}
+.number-mode > div {
+  display: flex;
+  height: 100%;
+}
+.number-mode button {
+  flex: 1;
+}
+.action-bar button {
+  padding: 0 3px;
+  white-space: nowrap;
+  font-size: clamp(10px, .84vw, 12px);
+}
+.action-bar > button {
+  height: 34px;
+}
+.hit:focus-visible {
+  stroke: #ffecac;
+  fill: #ffdc7021;
+  outline: none;
+}
+.one-away {
+  stroke: #ffcf53;
+  animation: bonus-pulse 1.35s ease-in-out infinite;
+}
+@keyframes bonus-pulse {
+  50% { stroke: #fff8d3; filter: drop-shadow(0 0 5px #ffc334); }
+}
+@media (max-width: 1000px), (min-width: 1280px) and (max-width: 1350px) {
+  .rack-row { gap: 6px; }
+  .rack-row .rail { gap: 4px; padding: 7px; }
+  .rack-row .rail svg { width: 40px; height: 40px; }
+  .roll-button { width: 148px; padding-inline: 8px; font-size: 13px; }
+  .action-bar { gap: 4px; }
+  .action-bar button { font-size: 10px; letter-spacing: 0; }
+}
+@media (max-width: 1050px), (max-height: 540px) {
+  .topbar { gap: 8px; padding: 4px 8px; }
+  .topbar h1 span { font-size: 15px; letter-spacing: .12em; }
+  .top-actions { gap: 4px; }
+  .top-actions button { padding-inline: 8px; font-size: 10px; }
+  .stickman { font-size: 12px; gap: 8px; }
+  .seat-card { gap: 6px; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .table-floor { padding: 0 7px 5px; gap: 6px; }
+  .play-area {
+    --actions-width: clamp(190px, 24vw, 236px);
+    --seat-height: 32px;
+    --call-height: 28px;
+    --row-gap: 5px;
+    --column-gap: 8px;
+    grid-template-columns: minmax(0, 1fr) var(--actions-width);
+    grid-template-rows: var(--seat-height) var(--call-height) minmax(0, 1fr) 42px;
+    gap: var(--row-gap) var(--column-gap);
+  }
+  .action-bar, .action-bar:has(.odds-switch) {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .action-bar > button { height: 100%; }
+  .action-bar .undo { grid-column: auto; }
+  .action-bar > :last-child { grid-column: span 2; }
+  .seat-row { gap: 6px; }
+  .seat-card { padding: 2px 7px; border-radius: 6px; }
+  .seat-card > span:first-child { height: 18px; width: 4px; }
+  .seat-info { display: flex; gap: 6px; }
+  .seat-info > :first-child { flex: 1; min-width: 0; }
+  .seat-info > :nth-child(2) { font-size: 14px; }
+  .seat-info > :nth-child(3) { font-size: 9px; }
+  .seat-info .seat-strategy { display: none; }
+  .stickman { font-size: 11px; gap: 7px; padding-inline: 7px; }
+  .stickman > strong:first-of-type { font-size: 13px; }
+  .rack-row .rail { padding: 3px 6px; gap: 6px; }
+  .rack-row .rail svg { width: 36px; height: 36px; }
+  .roll-controls button { height: 39px; }
+  .inspector.idle { display: none; }
+  .inspector:not(.idle) {
+    /* The inspector lives inside the rack, so grid lines on the parent
+       play area don't position it. Cover only the stickman strip. */
+    position: absolute;
+    top: calc(var(--seat-height) + var(--row-gap));
+    left: 0;
+    right: calc(var(--actions-width) + var(--column-gap));
+    height: var(--call-height);
+    z-index: 1;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-evenly;
+    gap: 4px;
+    white-space: nowrap;
+    font-size: 10px;
+  }
+  .inspector-hint { display: none; }
+}

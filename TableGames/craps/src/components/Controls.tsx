@@ -10,7 +10,7 @@ import * as React from 'react';
 import { DENOMS, RackChip } from './table/Chip';
 import { Button, Segmented, cn, money } from './ui/primitives';
 import { chipPick, uiClick } from '@/lib/audio';
-import { atRisk } from '@/lib/engine/table';
+import { atRisk, comeOddsStatus } from '@/lib/engine/table';
 import { allStrategies, useGame, type NumberMode } from '@/lib/store/useGame';
 import type { SeatId } from '@/lib/engine/types';
 
@@ -31,7 +31,7 @@ export function SeatBar({ onOpenStrategy }: { onOpenStrategy: (id: string | null
   const ids: SeatId[] = table.solo ? ['A'] : ['A', 'B'];
 
   return (
-    <div className={cn('grid gap-3', table.solo ? 'grid-cols-1' : 'grid-cols-2')}>
+    <div className={cn('seat-row grid gap-3', table.solo ? 'grid-cols-1' : 'grid-cols-2')}>
       {ids.map((id) => {
         const seat = table.seats[id];
         const active = table.activeSeat === id;
@@ -49,7 +49,7 @@ export function SeatBar({ onOpenStrategy }: { onOpenStrategy: (id: string | null
             }}
             aria-pressed={active}
             className={cn(
-              'panel relative flex items-center gap-3 px-3 py-2 text-left transition-all',
+              'seat-card panel relative flex min-w-0 items-center gap-3 px-3 py-2 text-left transition-all',
               active ? 'ring-2' : 'opacity-70 hover:opacity-100',
             )}
             style={active ? ({ '--tw-ring-color': SEAT_ACCENT[id] } as React.CSSProperties) : undefined}
@@ -59,7 +59,7 @@ export function SeatBar({ onOpenStrategy }: { onOpenStrategy: (id: string | null
               style={{ background: SEAT_ACCENT[id] }}
               aria-hidden
             />
-            <span className="min-w-0 flex-1">
+            <span className="seat-info min-w-0 flex-1">
               <span className="flex items-center gap-1.5">
                 <span className="truncate text-xs font-semibold text-pit-100">{seat.name}</span>
                 {shooting ? (
@@ -88,7 +88,8 @@ export function SeatBar({ onOpenStrategy }: { onOpenStrategy: (id: string | null
                   addChips(id, table.rules.rebuyAmount);
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
                     e.stopPropagation();
                     addChips(id, table.rules.rebuyAmount);
                   }
@@ -132,6 +133,7 @@ function SeatStrategyTag({
 
   const open = (e: React.SyntheticEvent) => {
     e.stopPropagation();
+    e.preventDefault();
     onOpen(strategy?.id ?? null);
   };
 
@@ -144,7 +146,7 @@ function SeatStrategyTag({
         if (e.key === 'Enter' || e.key === ' ') open(e);
       }}
       title={strategy ? `${strategy.name} — open the workshop` : 'Put a strategy on this seat'}
-      className="mt-1 block rounded px-1 py-0.5 -mx-1 hover:bg-white/5"
+      className="seat-strategy min-w-0 rounded px-1 py-0.5 hover:bg-white/5"
     >
       {strategy ? (
         <>
@@ -229,13 +231,7 @@ export function ChipRack() {
 
 const BOX_NUMBERS = [4, 5, 6, 8, 9, 10];
 
-export function ActionBar({
-  onOpenHop,
-  onOpenStrategy,
-}: {
-  onOpenHop: () => void;
-  onOpenStrategy: () => void;
-}) {
+export function ActionBar({ onOpenHop }: { onOpenHop: () => void }) {
   const table = useGame((s) => s.table);
   const seatStrategy = useGame((s) => s.seatStrategy);
   const customStrategies = useGame((s) => s.customStrategies);
@@ -243,6 +239,13 @@ export function ActionBar({
   const numberMode = useGame((s) => s.numberMode);
   const setNumberMode = useGame((s) => s.setNumberMode);
   const maxOdds = useGame((s) => s.maxOdds);
+  const halfPress = useGame((s) => s.halfPress);
+  const lastHits = useGame((s) => s.lastHits);
+  const undo = useGame((s) => s.undo);
+  const canUndo = useGame((s) => s.undoStack.length > 0);
+  const regress = useGame((s) => s.regress);
+  const toggleOdds = useGame((s) => s.toggleComeOddsWorking);
+  const oddsStatus = comeOddsStatus(table, table.activeSeat);
   const press = useGame((s) => s.press);
   const powerPress = useGame((s) => s.powerPress);
   const betGroup = useGame((s) => s.betGroup);
@@ -278,9 +281,8 @@ export function ActionBar({
         : `Nothing on the ${hit} to press`;
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="flex items-center gap-1.5">
-        <span className="stat-label">Numbers</span>
+    <div className="action-bar">
+      <div className="number-mode">
         <Segmented<NumberMode>
           value={numberMode}
           onChange={(v) => {
@@ -294,8 +296,6 @@ export function ActionBar({
           ]}
         />
       </div>
-
-      <span className="h-6 w-px bg-white/10" aria-hidden />
 
       {/* The grouped place calls, taken at whichever chip is armed. */}
       <Button
@@ -323,22 +323,24 @@ export function ActionBar({
         Across
       </Button>
 
-      <span className="h-6 w-px bg-white/10" aria-hidden />
-
       <Button size="sm" onClick={maxOdds} disabled={rolling || !hasOdds} title="Take or lay the full odds behind every line bet">
         Max Odds
       </Button>
       <Button size="sm" onClick={() => press(1)} disabled={rolling || !pressable} title={pressHint}>
         {pressable ? `Press ${hit}` : 'Press'}
       </Button>
+      <Button size="sm" onClick={halfPress} title="Press half the last Place or Buy win, rounded to a unit"
+        disabled={rolling || !lastHits.some((s) => mine.some((b) => b.id === s.betId))}>
+        Half Press
+      </Button>
       <Button size="sm" onClick={powerPress} disabled={rolling || !pressable} title={pressable ? `Double your ${hit}` : pressHint}>
         {pressable ? `Power ${hit}` : 'Power Press'}
       </Button>
+      <Button size="sm" onClick={regress} disabled={rolling || !mine.some((b) => b.kind === 'PLACE' || b.kind === 'BUY')}
+        title="Return one unit from each Place and Buy above minimum">Regress</Button>
       <Button size="sm" onClick={repeat} disabled={rolling} title="Put back whatever came down last roll">
         Same Action
       </Button>
-
-      <span className="h-6 w-px bg-white/10" aria-hidden />
 
       <Button size="sm" onClick={() => allWorking(true)} disabled={rolling || !hasNumbers}>
         All ON
@@ -349,8 +351,6 @@ export function ActionBar({
       <Button size="sm" onClick={onOpenHop} disabled={rolling} title="Hop and horn high bets">
         Hop / Horn…
       </Button>
-
-      <span className="h-6 w-px bg-white/10" aria-hidden />
 
       {/* The armed strategy sits beside the dealer calls, because that is what
           it is: one more call, made for you. */}
@@ -364,10 +364,20 @@ export function ActionBar({
             : 'No strategy on this seat — open the workshop to pick one'
         }
       >
-        {armed ? `Run ${armed.name}` : 'Run Strategy'}
+        Run Strategy
       </Button>
-      <Button size="sm" onClick={onOpenStrategy} title="Assign a system, or build your own">
-        Strategies…
+      {oddsStatus && (
+        <Button size="sm" className="odds-switch" onClick={toggleOdds} disabled={rolling}
+          aria-pressed={oddsStatus === 'Mixed' ? 'mixed' : oddsStatus === 'Working'}
+          title="Toggle Come and Don’t Come odds together for this come-out">
+          Come odds · {oddsStatus}
+        </Button>
+      )}
+      <Button size="sm" className="undo" onClick={undo} disabled={rolling || !canUndo} title="Undo last bet (Z)">
+        <svg width="14" height="14" viewBox="0 0 20 20" stroke="currentColor" fill="none" strokeWidth="2" aria-hidden>
+          <path d="M7 2 2 7l5 5M2 7h10a5 5 0 0 1 0 10H8" />
+        </svg>
+        Undo
       </Button>
       <Button size="sm" variant="danger" onClick={clearAll} disabled={rolling || mine.length === 0}>
         Take Down
@@ -389,7 +399,7 @@ export function RollButton() {
   const shooter = table.seats[table.shooter];
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="roll-controls flex min-w-0 items-center gap-2">
       <button
         type="button"
         onClick={() => {
@@ -412,9 +422,9 @@ export function RollButton() {
         size="lg"
         onClick={throwDice}
         disabled={rolling}
-        className="min-w-44 text-base font-bold tracking-widest uppercase"
+        className="roll-button min-w-0 text-base font-bold tracking-widest uppercase"
       >
-        {rolling ? 'Dice are out' : `Roll · ${shooter.name}`}
+        <span className="truncate">{rolling ? 'Dice are out' : `Roll · ${shooter.name}`}</span>
       </Button>
     </div>
   );

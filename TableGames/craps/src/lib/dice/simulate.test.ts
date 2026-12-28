@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { FACE_AXES, faceUp, initDicePhysics, simulateThrow, TABLE } from './simulate';
+import { MATERIAL_ORDER, FACE_AXES, faceUp, initDicePhysics, simulateThrow, TABLE } from './simulate';
 import type { DieFace } from '@/lib/engine/types';
 
 beforeAll(async () => {
@@ -34,8 +34,20 @@ describe('simulateThrow', () => {
   // single combination catches a rotation that only misbehaves for some faces.
   it('lands every combination face-up, flat on the felt and inside the rails', () => {
     const rand = mulberry32(12345);
+    const surfaces = new Set<string>();
     for (const [d1, d2] of COMBINATIONS) {
       const anim = simulateThrow({ d1, d2, total: d1 + d2 }, rand);
+      let previous = -1;
+      for (const hit of anim.impacts) {
+        expect(hit.frame).toBeGreaterThanOrEqual(previous);
+        expect(hit.frame).toBeLessThanOrEqual(anim.restIndex);
+        expect(Number.isInteger(hit.frame)).toBe(true);
+        expect(hit.force).toBeGreaterThan(0);
+        expect(hit.force).toBeLessThanOrEqual(1);
+        expect(Math.abs(hit.xNorm)).toBeLessThanOrEqual(1);
+        surfaces.add(hit.surface);
+        previous = hit.frame;
+      }
       const rest = anim.frames[anim.restIndex];
       expect(faceUp(rest.a.q).face, `die A for ${d1}-${d2}`).toBe(d1);
       expect(faceUp(rest.b.q).face, `die B for ${d1}-${d2}`).toBe(d2);
@@ -49,6 +61,7 @@ describe('simulateThrow', () => {
         expect(Math.abs(die.p[2]), `inside the end rails for ${where}`).toBeLessThan(TABLE.halfZ);
       }
     }
+    expect([...surfaces].sort()).toEqual(['DIE_TO_DIE', 'FELT', 'PYRAMID_WALL', 'SIDE_RAIL']);
   }, 60_000);
 
   it('produces a tumble of a watchable length', () => {
@@ -86,13 +99,6 @@ describe('simulateThrow', () => {
  * The die convention
  * ------------------------------------------------------------------ */
 
-/*
- * FACE_AXES here and MATERIAL_ORDER in src/components/dice/DiceStage.tsx encode
- * the same physical die. Nothing imports one from the other and nothing
- * type-checks the relationship, so if they drift every roll renders a face that
- * does not match the result the engine settled — a silent, green-build bug.
- * This is the only thing standing between the two files.
- */
 describe('the die the simulator and the renderer agree on', () => {
   const AXIS_NAMES = ['+X', '-X', '+Y', '-Y', '+Z', '-Z'] as const;
   /** THREE.BoxGeometry orders its six material groups this way. */
@@ -132,7 +138,8 @@ describe('the die the simulator and the renderer agree on', () => {
       expect(face, `no face on ${AXIS_NAMES[i]}`).toBeDefined();
       return face;
     });
-    expect(derived).toEqual([1, 6, 2, 5, 3, 4]); // MATERIAL_ORDER in DiceStage.tsx
+    expect(derived).toEqual(MATERIAL_ORDER);
+    expect(MATERIAL_ORDER).toEqual([1, 6, 2, 5, 3, 4]);
   });
 });
 

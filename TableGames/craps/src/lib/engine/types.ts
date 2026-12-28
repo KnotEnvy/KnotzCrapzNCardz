@@ -92,7 +92,7 @@ export interface Bet {
    * are conventionally OFF during a come-out roll; the player may override.
    */
   working: boolean;
-  /** Whether the odds portion is working. Don't-side odds are always on. */
+  /** Whether the odds portion is working. Don’t Come odds default to on. */
   oddsWorking: boolean;
   /** Vig already paid up front (buy/lay when the table charges on placement). */
   vigPaid: number;

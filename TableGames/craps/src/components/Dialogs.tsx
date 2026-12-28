@@ -43,10 +43,12 @@ export function Modal({
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
 
+  const close = React.useEffectEvent(onClose);
   React.useEffect(() => {
     if (!open) return;
+    const previous = document.activeElement;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') close();
       if (e.key !== 'Tab' || !ref.current) return;
       const focusable = ref.current.querySelectorAll<HTMLElement>(
         'button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])',
@@ -64,8 +66,11 @@ export function Modal({
     };
     document.addEventListener('keydown', onKey);
     ref.current?.querySelector<HTMLElement>('button, input, select')?.focus();
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      if (previous instanceof HTMLElement || previous instanceof SVGElement) previous.focus();
+    };
+  }, [open]);
 
   return (
     <AnimatePresence>
@@ -245,6 +250,8 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const renameSeat = useGame((s) => s.renameSeat);
   const soundOn = useGame((s) => s.soundOn);
   const toggleSound = useGame((s) => s.toggleSound);
+  const autoBuy = useGame((s) => s.autoBuyFourTen);
+  const toggleAutoBuy = useGame((s) => s.toggleAutoBuy);
   const seed = useGame((s) => s.seed);
   const reseed = useGame((s) => s.reseed);
   const r = table.rules;
@@ -315,6 +322,10 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
 
         <section>
           <h3 className="stat-label mb-1">Table rules</h3>
+          <Toggle checked={autoBuy} onChange={toggleAutoBuy} label="Auto-Buy 4 & 10"
+            hint="Convert felt Place bets at $20 or more to Buy when commission is on wins." />
+          <Toggle checked={r.fieldPays3OnTwo} onChange={(v) => updateRules({ fieldPays3OnTwo: v })}
+            label="Field pays triple on two" />
           <Toggle
             checked={r.fieldPays3OnTwelve}
             onChange={(v) => updateRules({ fieldPays3OnTwelve: v })}

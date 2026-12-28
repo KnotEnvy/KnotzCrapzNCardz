@@ -39,7 +39,16 @@ export interface DiceFrame {
   b: DicePose;
 }
 
+export interface Impact {
+  frame: number;
+  surface: 'FELT' | 'PYRAMID_WALL' | 'SIDE_RAIL' | 'DIE_TO_DIE';
+  /** Normalized impulse and stereo position in table space. */
+  force: number;
+  xNorm: number;
+}
+
 export interface RollAnimation {
+  impacts: Impact[];
   frames: DiceFrame[];
   /** Frame index at which both dice have come to rest. */
   restIndex: number;
@@ -104,6 +113,9 @@ export const FACE_AXES: Record<DieFace, Vec3> = {
   3: [0, 0, 1],
   4: [0, 0, -1],
 };
+
+/** Three BoxGeometry's groups are +X, -X, +Y, -Y, +Z, -Z. */
+export const MATERIAL_ORDER = [1, 6, 2, 5, 3, 4] as const;
 
 const ALL_FACES: DieFace[] = [1, 2, 3, 4, 5, 6];
 
@@ -199,7 +211,7 @@ function relabelRotation(want: DieFace, have: DieFace, quarterTurns: number): Qu
  * The simulation
  * ------------------------------------------------------------------ */
 
-function buildWorld(): RAPIER.World {
+function buildWorld() {
   const world = new RAPIER.World({ x: 0, y: -34, z: 0 });
   world.timestep = 1 / STEP_HZ;
 
@@ -207,7 +219,7 @@ function buildWorld(): RAPIER.World {
   const staticFloor = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
 
   // Felt.
-  world.createCollider(
+  const felt = world.createCollider(
     RAPIER.ColliderDesc.cuboid(halfX, 0.5, halfZ)
       .setTranslation(0, -0.5, 0)
       .setFriction(0.92)
@@ -223,17 +235,17 @@ function buildWorld(): RAPIER.World {
     [[-halfX - 0.5, wallHeight / 2, 0], [0.5, wallHeight, halfZ + 1], 0.4],
     [[halfX + 0.5, wallHeight / 2, 0], [0.5, wallHeight, halfZ + 1], 0.4],
   ];
-  for (const [pos, half, restitution] of rails) {
+  const walls = rails.map(([pos, half, restitution]) =>
     world.createCollider(
       RAPIER.ColliderDesc.cuboid(half[0], half[1], half[2])
         .setTranslation(pos[0], pos[1], pos[2])
         .setFriction(0.5)
         .setRestitution(restitution),
       staticFloor,
-    );
-  }
+    ),
+  );
 
-  return world;
+  return { world, floor: felt.handle, farWall: walls[0].handle };
 }
 
 function addDie(world: RAPIER.World, at: Vec3): RAPIER.RigidBody {
@@ -246,6 +258,9 @@ function addDie(world: RAPIER.World, at: Vec3): RAPIER.RigidBody {
   );
   world.createCollider(
     RAPIER.ColliderDesc.cuboid(TABLE.dieHalf, TABLE.dieHalf, TABLE.dieHalf)
+      .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
+      // Ignore the static weight of a resting die (~104 force units).
+      .setContactForceEventThreshold(320)
       .setDensity(1.6)
       .setFriction(0.62)
       .setRestitution(0.52),
@@ -282,6 +297,7 @@ function isAsleep(body: RAPIER.RigidBody): boolean {
 }
 
 interface RawThrow {
+  impacts: Impact[];
   frames: DiceFrame[];
   restIndex: number;
   landed: [DieFace, DieFace];
@@ -291,7 +307,7 @@ interface RawThrow {
 
 /** Runs one throw with arbitrary initial conditions and records the motion. */
 function rawThrow(rand: () => number): RawThrow {
-  const world = buildWorld();
+  const { world, floor, farWall } = buildWorld();
 
   // The shooter stands at the near-right corner and throws toward the far rail.
   const originX = TABLE.halfX - 1.6;
@@ -329,8 +345,43 @@ function rawThrow(rand: () => number): RawThrow {
   let restStreak = 0;
   let restIndex = -1;
 
+  const events = new RAPIER.EventQueue(true);
+  const impacts: Impact[] = [];
+  const aId = a.collider(0).handle;
+  const bId = b.collider(0).handle;
+  const recent = new Map<string, Impact>();
+  const recordImpact = (event: RAPIER.TempContactForceEvent) => {
+    const frame = frames.length;
+    // The release starts with the pair close together in the shooter's hand.
+    if (frame === 0) return;
+    const first = event.collider1();
+    const second = event.collider2();
+    const firstDie = first === aId || first === bId;
+    const die = (firstDie ? first : second) === aId ? a : b;
+    const other = firstDie ? second : first;
+    const surface = other === floor ? 'FELT' : other === farWall ? 'PYRAMID_WALL'
+      : other === aId || other === bId ? 'DIE_TO_DIE' : 'SIDE_RAIL';
+    const x = surface === 'DIE_TO_DIE' ? (a.translation().x + b.translation().x) / 2 : die.translation().x;
+    const xNorm = Math.max(-1, Math.min(1, x / TABLE.halfX));
+    const force = Math.min(1, event.totalForceMagnitude() / (STEP_HZ * 36));
+    // A single hit can span several solver steps. Keep the first onset and
+    // strongest impulse, independently for each die and contact surface.
+    const key = surface === 'DIE_TO_DIE' ? surface : surface + (die === a ? 'A' : 'B');
+    const prev = recent.get(key);
+    if (prev && frame - prev.frame < 3) {
+      prev.force = Math.max(prev.force, force);
+      return;
+    }
+    const hit = { frame, surface, force, xNorm } satisfies Impact;
+    impacts.push(hit);
+    recent.set(key, hit);
+  };
+
   for (let f = 0; f < MAX_FRAMES; f++) {
-    for (let s = 0; s < STEPS_PER_FRAME; s++) world.step();
+    for (let s = 0; s < STEPS_PER_FRAME; s++) {
+      world.step(events);
+      events.drainContactForceEvents(recordImpact);
+    }
     frames.push({ a: poseOf(a), b: poseOf(b) });
 
     if (isAsleep(a) && isAsleep(b)) {
@@ -349,9 +400,11 @@ function rawThrow(rand: () => number): RawThrow {
   const last = frames[restIndex];
   const upA = faceUp(last.a.q);
   const upB = faceUp(last.b.q);
+  events.free();
   world.free();
 
   return {
+    impacts,
     frames,
     restIndex,
     landed: [upA.face, upB.face],
@@ -380,5 +433,5 @@ export function simulateThrow(target: Roll, rand: () => number = Math.random): R
     b: { p: fr.b.p, q: qMul(fr.b.q, rB) },
   }));
 
-  return { frames, restIndex: raw.restIndex, roll: target };
+  return { frames, impacts: raw.impacts, restIndex: raw.restIndex, roll: target };
 }

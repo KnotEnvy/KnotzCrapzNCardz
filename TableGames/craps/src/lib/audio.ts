@@ -61,6 +61,8 @@ let ctx: AudioContext | null = null;
 let bus: GainNode | null = null;
 let noise: AudioBuffer | null = null;
 let enabled = true;
+let ambience = false;
+let room: { source: AudioBufferSourceNode; level: GainNode } | null = null;
 
 /**
  * The whole table's level, in one place.
@@ -132,6 +134,48 @@ function audio(): AudioContext | null {
 
 export function setSoundEnabled(on: boolean) {
   enabled = on;
+  // Mute tails and already scheduled cues as well as new voices.
+  if (bus && ctx) bus.gain.setTargetAtTime(on ? MASTER : 0, ctx.currentTime, 0.008);
+  syncRoom();
+}
+
+export function setAmbienceEnabled(on: boolean) {
+  ambience = on;
+  syncRoom();
+}
+
+/** A little band-limited air, well below even the quietest chip. */
+function syncRoom() {
+  if (!enabled || !ambience) {
+    if (room && ctx) {
+      room.level.gain.setTargetAtTime(0, ctx.currentTime, 0.07);
+      room.source.stop(ctx.currentTime + 0.5);
+      room = null;
+    }
+    return;
+  }
+  if (room) return;
+  const c = audio();
+  if (!c || !bus) return;
+  const source = c.createBufferSource();
+  source.buffer = noiseBuffer(c);
+  source.loop = true;
+  const level = c.createGain();
+  level.gain.value = 0;
+  level.connect(bus);
+  // Two broad formants give the distant murmur a warmer body than white noise.
+  for (const [freq, q, gain] of [[310, 1.3, 0.017], [980, 0.8, 0.007]]) {
+    const filter = c.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = freq;
+    filter.Q.value = q;
+    const trim = c.createGain();
+    trim.gain.value = gain * noiseTrim(filter.type, freq, q, c.sampleRate / 2);
+    source.connect(filter).connect(trim).connect(level);
+  }
+  level.gain.setTargetAtTime(1, c.currentTime, 0.22);
+  source.start();
+  room = { source, level };
 }
 
 /**
@@ -139,10 +183,17 @@ export function setSoundEnabled(on: boolean) {
  * no Web Audio, or the player has the table muted — so each exported call is
  * one guard rather than one per voice.
  */
-function begin(delay: number): { c: AudioContext; out: GainNode; t: number } | null {
+function begin(delay: number, pan?: number): { c: AudioContext; out: AudioNode; t: number } | null {
+  if (!enabled) return null;
   const c = audio();
-  const out = bus;
-  if (!c || !out || !enabled) return null;
+  if (!c || !bus) return null;
+  let out: AudioNode = bus;
+  if (pan !== undefined && c.createStereoPanner) {
+    const stereo = c.createStereoPanner();
+    stereo.pan.value = clamp(pan, -1, 1);
+    stereo.connect(bus);
+    out = stereo;
+  }
   return { c, out, t: c.currentTime + Math.max(0, delay) };
 }
 
@@ -328,14 +379,14 @@ function clayTick(c: AudioContext, out: AudioNode, at: number, gain: number, bri
  * delay — but it takes one like everything else here, which is what lets a
  * whole throw be laid out and measured offline in one go.
  */
-export function diceClack(force = 0.6, delay = 0) {
-  const s = begin(delay);
+export function diceClack(force = 0.6, pan = 0, delay = 0) {
+  const s = begin(delay, pan);
   if (!s) return;
   const f = clamp(force, 0.08, 1);
   // Per-clack detune. Without it a run of bounces reads as a machine gun.
-  const j = 0.9 + Math.random() * 0.22;
+  const j = 0.966 + Math.random() * 0.068;
   // The acrylic snap, which is most of what tells you the dice are plastic.
-  hiss(s.c, s.out, { at: s.t, gain: 0.039 + f * 0.116, decay: 0.008, freq: 6500, type: 'highpass', q: 0.6 });
+  hiss(s.c, s.out, { at: s.t, gain: 0.039 + f * 0.116, decay: 0.008, freq: 6500 * j, type: 'highpass', q: 0.6 });
   hiss(s.c, s.out, {
     at: s.t,
     gain: 0.116 + f * 0.31,
@@ -357,6 +408,27 @@ export function diceClack(force = 0.6, delay = 0) {
   });
 }
 
+/** The short snap of pyramid rubber and the heavier rail behind it. */
+export function diceWallBounce(force = 0.6, pan = 0, delay = 0) {
+  const s = begin(delay, pan);
+  if (!s) return;
+  const f = clamp(force, 0.08, 1);
+  const j = 0.96 + Math.random() * 0.08;
+  hiss(s.c, s.out, { at: s.t, gain: 0.08 + 0.24 * f, decay: 0.032, freq: 1950 * j, freqEnd: 520, q: 1.5 });
+  hiss(s.c, s.out, { at: s.t + 0.004, gain: 0.17 * f, decay: 0.075, freq: 480 * j, q: 0.9 });
+  voice(s.c, s.out, { at: s.t, attack: 0.003, gain: 0.16 * f, decay: 0.085, freq: 270 * j, freqEnd: 104 });
+}
+
+/** Two acrylic edges meeting in midair, with no low table resonance. */
+export function diceClink(force = 0.6, pan = 0, delay = 0) {
+  const s = begin(delay, pan);
+  if (!s) return;
+  const f = clamp(force, 0.08, 1);
+  const j = 0.97 + Math.random() * 0.06;
+  hiss(s.c, s.out, { at: s.t, attack: 0.001, gain: 0.14 + 0.24 * f, decay: 0.018, freq: 6200 * j, q: 2.2 });
+  voice(s.c, s.out, { at: s.t, attack: 0.001, gain: 0.035 + 0.09 * f, decay: 0.022, freq: 3420 * j });
+}
+
 /* ------------------------------------------------------------------ *
  * Chips
  * ------------------------------------------------------------------ */
@@ -369,8 +441,8 @@ export function chipPick() {
 }
 
 /** Chips going down on the felt. `chips` is how tall the drop is, 1..5. */
-export function chipDrop(chips = 1, delay = 0) {
-  const s = begin(delay);
+export function chipDrop(chips = 1, delay = 0, pan = 0) {
+  const s = begin(delay, pan);
   if (!s) return;
   const n = clamp(Math.round(chips), 1, 5);
   for (let i = 0; i < n; i++) {
@@ -381,8 +453,8 @@ export function chipDrop(chips = 1, delay = 0) {
 }
 
 /** Chips pushed back to a player: a takedown, or a bet coming off. */
-export function chipSlide(chips = 2, delay = 0) {
-  const s = begin(delay);
+export function chipSlide(chips = 2, delay = 0, pan = 0) {
+  const s = begin(delay, pan);
   if (!s) return;
   hiss(s.c, s.out, {
     at: s.t,
@@ -406,8 +478,8 @@ export function chipSlide(chips = 2, delay = 0) {
  * cut, a slide, and the stack settling in front of the player, with the only
  * pitched thing in it a short low sine under the landing.
  */
-export function payout(chips = 2, delay = 0) {
-  const s = begin(delay);
+export function payout(chips = 2, delay = 0, pan = 0) {
+  const s = begin(delay, pan);
   if (!s) return;
   const n = clamp(Math.round(chips), 2, 6);
   // Cut off the stack: even, and brightening as the stack under them shortens.
@@ -443,8 +515,8 @@ export function payout(chips = 2, delay = 0) {
  * the loss flights on the felt are the shortest thing in Fx and this has to be
  * over before they are.
  */
-export function rake(chips = 2, delay = 0) {
-  const s = begin(delay);
+export function rake(chips = 2, delay = 0, pan = 0) {
+  const s = begin(delay, pan);
   if (!s) return;
   hiss(s.c, s.out, {
     at: s.t,

@@ -696,6 +696,7 @@ function defaultWorking(bet: Bet, enteringComeOut: boolean, rules: TableRules): 
 /** The odds-working flag likewise. Odds behind a come point sleep through a come-out. */
 function defaultOddsWorking(bet: Bet, enteringComeOut: boolean): boolean {
   if (bet.kind === 'COME' && bet.number !== undefined) return !enteringComeOut;
+  if (bet.kind === 'DONT_COME') return true;
   return bet.oddsWorking;
 }
 

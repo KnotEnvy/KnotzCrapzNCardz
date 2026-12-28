@@ -4,6 +4,10 @@ import { AnimatePresence, motion } from 'motion/react';
 import * as React from 'react';
 import { ActionBar, ChipRack, RollButton, SeatBar } from '@/components/Controls';
 import { HopDialog, NewSessionDialog, SettingsDialog } from '@/components/Dialogs';
+import { BetInspector, QuickHelp, StickmanRail } from '@/components/TableGuide';
+import { VIEW, anchorFor } from '@/components/table/layout';
+import type { Bet, BetLocation } from '@/lib/engine/types';
+import type { BetSpec } from '@/lib/engine/table';
 import { StartScreen } from '@/components/Setup';
 import { StrategyWorkshop } from '@/components/strategy/Workshop';
 import { DiceStage } from '@/components/dice/DiceStage';
@@ -22,6 +26,7 @@ import {
   rake,
   refuse,
   setSoundEnabled,
+  setAmbienceEnabled,
   sevenOut,
 } from '@/lib/audio';
 import { atRisk } from '@/lib/engine/table';
@@ -68,7 +73,38 @@ function countCalls(log: ReadonlyArray<{ roll: number; ok: boolean }>, roll: num
   return n;
 }
 
+function panAt(location: BetLocation) {
+  return anchorFor(location).x * 2 / VIEW.w - 1;
+}
+
+/** Average changed stacks, including stacks taken down entirely. */
+function chipPan(before: Bet[], after: Bet[]) {
+  const bets = new Map(before.map((b) => [b.id, b]));
+  let sum = 0;
+  let count = 0;
+  for (const bet of after) {
+    if (bets.get(bet.id) !== bet) {
+      sum += panAt(bet);
+      count++;
+    }
+    bets.delete(bet.id);
+  }
+  for (const bet of bets.values()) {
+    sum += panAt(bet);
+    count++;
+  }
+  return sum / Math.max(1, count);
+}
+
+function subscribeToNarrowScreen(change: () => void) {
+  const query = window.matchMedia('(width < 80rem)');
+  query.addEventListener('change', change);
+  return () => query.removeEventListener('change', change);
+}
+
 export default function Page() {
+  const [helpOpen, setHelpOpen] = React.useState(false);
+  const [spot, setSpot] = React.useState<BetSpec | null>(null);
   const [hopOpen, setHopOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [newOpen, setNewOpen] = React.useState(false);
@@ -99,6 +135,10 @@ export default function Page() {
   const sessionStarted = useGame((s) => s.sessionStarted);
   const table = useGame((s) => s.table);
   const solo = table.solo;
+  const undo = useGame((s) => s.undo);
+  const undoCount = useGame((s) => s.undoCount);
+  const ambience = useGame((s) => s.ambienceOn);
+  const modalOpen = hopOpen || settingsOpen || strategyOpen || newOpen || helpOpen;
   const soundOn = useGame((s) => s.soundOn);
   // The roll score and the chip cues both need what the last roll actually did
   // with the money, and settlements carry their own location and amount.
@@ -110,12 +150,24 @@ export default function Page() {
   const maxOdds = useGame((s) => s.maxOdds);
   const runSeatStrategy = useGame((s) => s.runSeatStrategy);
   const rolling = useGame((s) => s.rolling);
-  // Kept in the store rather than local state so the choice survives a reload.
-  const hudOpen = useGame((s) => s.showHud);
-  const toggleHud = useGame((s) => s.toggleHud);
+  // A saved desktop sidebar should never cover the touch controls on load.
+  const narrow = React.useSyncExternalStore(subscribeToNarrowScreen,
+    () => window.matchMedia('(width < 80rem)').matches, () => false);
+  const [drawer, setDrawer] = React.useState(false);
+  const sidebar = useGame((s) => s.showHud);
+  const toggleSidebar = useGame((s) => s.toggleHud);
+  const hudOpen = narrow ? drawer : sidebar;
+  const toggleHud = React.useCallback(() => {
+    if (narrow) setDrawer((open) => !open);
+    else toggleSidebar();
+  }, [narrow, toggleSidebar]);
 
   React.useEffect(() => void initPhysics(), [initPhysics]);
   React.useEffect(() => setSoundEnabled(soundOn), [soundOn]);
+  React.useEffect(() => {
+    setAmbienceEnabled(ambience && sessionStarted);
+    return () => setAmbienceEnabled(false);
+  }, [ambience, sessionStarted]);
 
   /*
    * The score for a roll.
@@ -145,16 +197,23 @@ export default function Page() {
       lastAnnounced.current = index;
       return;
     }
-    if (!rec || index === lastAnnounced.current) return;
+    if (!rec) { lastAnnounced.current = -1; return; }
+    if (index === lastAnnounced.current) return;
     lastAnnounced.current = index;
 
     let wins = 0;
     let losses = 0;
+    let winPan = 0;
+    let lossPan = 0;
     let travelled = false;
     for (const s of settlements) {
-      if (s.type === 'WIN' && s.credit > 0) wins += 1;
-      else if (s.type === 'LOSE' && s.debit > 0) losses += 1;
-      else if (s.type === 'MOVE') travelled = true;
+      if (s.type === 'WIN' && s.credit > 0) {
+        wins += 1;
+        winPan += panAt(s.at);
+      } else if (s.type === 'LOSE' && s.debit > 0) {
+        losses += 1;
+        lossPan += panAt(s.at);
+      } else if (s.type === 'MOVE') travelled = true;
     }
 
     if (rec.outcome === 'SEVEN_OUT') sevenOut();
@@ -162,8 +221,8 @@ export default function Page() {
     else if (rec.outcome === 'NATURAL') natural();
     else if (rec.outcome === 'POINT_ESTABLISHED') puckOn();
 
-    if (losses > 0) rake(losses, RAKE_AT);
-    if (wins > 0) payout(wins, PAYOUT_AT);
+    if (losses > 0) rake(losses, RAKE_AT, lossPan / losses);
+    if (wins > 0) payout(wins, PAYOUT_AT, winPan / wins);
     if (travelled) comeTravel(TRAVEL_AT);
     // The point coming down: made, or sevened off. Both end with the puck
     // flipped over, and neither is the same event as the sting that preceded it.
@@ -187,6 +246,8 @@ export default function Page() {
    * lands after the sting has cleared.
    */
   const chipsRef = React.useRef<{
+    bets: Bet[];
+    undoCount: number;
     rolls: number;
     risk: number;
     tailA: unknown;
@@ -199,7 +260,7 @@ export default function Page() {
     const tailB = strategyMemory.B.log.at(-1);
 
     const prev = chipsRef.current;
-    chipsRef.current = { rolls, risk, tailA, tailB };
+    chipsRef.current = { bets: table.bets, undoCount, rolls, risk, tailA, tailB };
     if (!prev) return;
 
     const spoke = tailA !== prev.tailA || tailB !== prev.tailB;
@@ -210,28 +271,38 @@ export default function Page() {
         countCalls(strategyMemory.A.log, table.rollCount) +
         countCalls(strategyMemory.B.log, table.rollCount);
       // One rule that spoke is one chip. chipDrop caps the stack itself.
-      if (calls > 0) chipDrop(calls, BOT_AT);
+      if (calls > 0) chipDrop(calls, BOT_AT, chipPan(prev.bets, table.bets));
       return;
     }
 
     const delta = risk - prev.risk;
-    if (delta > 0) chipDrop(stackFor(delta, table.rules.minBet));
-    else if (delta < 0) chipSlide(stackFor(-delta, table.rules.minBet));
-  }, [table, strategyMemory]);
+    if (!delta && undoCount === prev.undoCount) return;
+    const pan = chipPan(prev.bets, table.bets);
+    const stack = stackFor(Math.abs(delta), table.rules.minBet);
+    if (delta < 0 || undoCount !== prev.undoCount) chipSlide(stack, 0, pan);
+    else chipDrop(stack, 0, pan);
+  }, [table, strategyMemory, undoCount]);
 
   /* Keyboard: the shortcuts a regular would want. */
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      if (!sessionStarted || modalOpen || e.defaultPrevented || e.isComposing ||
+          e.ctrlKey || e.metaKey || e.altKey || document.querySelector('[aria-modal="true"], dialog[open]')) return;
+      const el = e.target instanceof Element ? e.target : null;
+      if (el?.closest('input, textarea, select, [contenteditable="true"]')) return;
 
       if (e.key === ' ' || e.key === 'Enter') {
+        if (el?.closest('button, a, [role="button"], [role="switch"], [tabindex]')?.matches(':focus-visible')) return;
         e.preventDefault();
-        throwDice();
+        if (!e.repeat) throwDice();
       } else if (e.key >= '1' && e.key <= '7') {
         const d = DENOMS[Number(e.key) - 1];
-        if (d) setChip(d.value);
-      } else if (e.key.toLowerCase() === 'a') setActiveSeat('A');
+        if (d && d.value <= table.seats[table.activeSeat].bankroll) setChip(d.value);
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setHelpOpen(true);
+      } else if (e.key.toLowerCase() === 'z' && !e.repeat) undo();
+      else if (e.key.toLowerCase() === 'a') setActiveSeat('A');
       else if (e.key.toLowerCase() === 'b' && !solo) setActiveSeat('B');
       else if (e.key.toLowerCase() === 'o') maxOdds();
       else if (e.key.toLowerCase() === 'h') toggleHud();
@@ -240,7 +311,7 @@ export default function Page() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [throwDice, setChip, setActiveSeat, maxOdds, toggleHud, runSeatStrategy, solo]);
+  }, [throwDice, setChip, setActiveSeat, maxOdds, toggleHud, runSeatStrategy, solo, sessionStarted, modalOpen, undo, table]);
 
   if (!hydrated) {
     return (
@@ -256,6 +327,7 @@ export default function Page() {
   return (
     <div className="flex h-full flex-col">
       <TopBar
+        onHelp={() => setHelpOpen(true)}
         onSettings={() => setSettingsOpen(true)}
         onStrategies={() => openStrategy(null)}
         onNew={() => {
@@ -268,16 +340,17 @@ export default function Page() {
 
       <main
         className={cn(
-          'grid min-h-0 flex-1 gap-3 p-3 pt-0',
+          'table-floor grid min-h-0 flex-1 gap-3 p-3 pt-0',
           hudOpen ? 'xl:grid-cols-[minmax(0,1fr)_360px]' : 'grid-cols-1',
         )}
       >
-        <div className="flex min-h-0 min-w-0 flex-col gap-3">
+        <div className="play-area">
           <SeatBar onOpenStrategy={openStrategy} />
 
-          <div className="relative min-h-0 flex-1">
+          <StickmanRail />
+          <div className="felt-stage relative min-h-0">
             <div className="absolute inset-0">
-              <Felt onOpenHop={() => setHopOpen(true)} />
+              <Felt onInspect={setSpot} onOpenHop={() => setHopOpen(true)} />
             </div>
             <DiceStage />
             <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center">
@@ -291,11 +364,12 @@ export default function Page() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="rack-row">
             <ChipRack />
+            <BetInspector spot={spot} />
             <RollButton />
           </div>
-          <ActionBar onOpenHop={() => setHopOpen(true)} onOpenStrategy={() => openStrategy(null)} />
+          <ActionBar onOpenHop={() => setHopOpen(true)} />
         </div>
 
         {/* Wide: a column beside the felt. Narrower: a drawer over it, so the
@@ -317,6 +391,7 @@ export default function Page() {
         ) : null}
       </main>
 
+      <QuickHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
       <HopDialog open={hopOpen} onClose={() => setHopOpen(false)} />
       <StrategyWorkshop
         key={`workshop-${strategyKey}`}
@@ -343,12 +418,14 @@ export default function Page() {
  * ------------------------------------------------------------------ */
 
 function TopBar({
+  onHelp,
   onSettings,
   onStrategies,
   onNew,
   hudOpen,
   onToggleHud,
 }: {
+  onHelp: () => void;
   onSettings: () => void;
   onStrategies: () => void;
   onNew: () => void;
@@ -357,9 +434,13 @@ function TopBar({
 }) {
   const table = useGame((s) => s.table);
   const onPoint = table.point !== null;
+  const sound = useGame((s) => s.soundOn);
+  const toggleSound = useGame((s) => s.toggleSound);
+  const ambience = useGame((s) => s.ambienceOn);
+  const toggleAmbience = useGame((s) => s.toggleAmbience);
 
   return (
-    <header className="flex shrink-0 items-center gap-4 px-3 py-2.5">
+    <header className="topbar flex shrink-0 items-center gap-4 px-3 py-2">
       <h1 className="flex items-baseline gap-2">
         <span
           className="text-lg font-bold tracking-[0.22em] text-brass-400 uppercase"
@@ -369,22 +450,33 @@ function TopBar({
         </span>
       </h1>
 
-      <div className="flex items-center gap-2.5">
+      <div className="flex min-w-0 items-center gap-2.5">
         <span
           className={cn(
-            'rounded-md px-2.5 py-1 text-[11px] font-bold tracking-widest uppercase',
+            'shrink-0 rounded-md px-2.5 py-1 text-[11px] font-bold tracking-widest uppercase',
             onPoint ? 'bg-emerald-500/15 text-emerald-300' : 'bg-brass-500/15 text-brass-300',
           )}
         >
           {onPoint ? `Point ${table.point}` : 'Come out'}
         </span>
-        <span className="text-[11px] text-pit-400">
-          {table.stats.rolls} rolls
+        <span className="hidden truncate text-[11px] text-pit-300 lg:block">
+          {table.stats.rolls} {table.stats.rolls === 1 ? 'roll' : 'rolls'}
           {table.solo ? '' : ` · ${table.seats[table.shooter].name} shooting`}
         </span>
       </div>
 
-      <div className="ml-auto flex items-center gap-2">
+      <div className="top-actions ml-auto flex shrink-0 items-center gap-2">
+        <Button size="sm" aria-pressed={sound} onClick={toggleSound}
+          title={sound ? 'Mute table sound' : 'Unmute table sound'}
+          aria-label={sound ? 'Mute table sound' : 'Unmute table sound'}>
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden stroke="currentColor" fill="none" strokeWidth="2">
+            <path d="M3 9h4l5-4v14l-5-4H3z" />
+            <path d={sound ? 'M15 8q4 4 0 8m3-11q7 7 0 14' : 'M16 9l6 6m0-6-6 6'} />
+          </svg>
+        </Button>
+        <Button size="sm" disabled={!sound} onClick={toggleAmbience} aria-pressed={ambience}
+          title="Toggle background room tone">Ambience</Button>
+        <Button size="sm" onClick={onHelp} title="Odds, procedure and shortcuts (?)" aria-label="Quick help">?</Button>
         <Button size="sm" variant="ghost" onClick={onToggleHud}>
           {hudOpen ? 'Hide stats' : 'Show stats'}
         </Button>
