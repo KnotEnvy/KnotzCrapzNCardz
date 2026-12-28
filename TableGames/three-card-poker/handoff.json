@@ -2,8 +2,8 @@
   "project": "Knotz Three Card Poker",
   "path": "TableGames/three-card-poker",
   "oneLine": "A full Three Card Poker table for up to three seats sharing one screen: Ante and Play, Pair Plus, the Ante Bonus and the 6 Card Bonus, dealt by the procedure on a regulator's rule sheet, on seventeen real paytables — every one of them priced exactly rather than cited, and a trainer that tells you in money what the fold you just made cost.",
-  "handoffDate": "2026-09-12",
-  "status": "Feature complete and verified. Everything is green: 115 unit tests, 11 statistical tests (a million dealt rounds plus all 20,358,520 six-card sets), typecheck, lint with zero errors and zero warnings, a production build, and a container that builds, runs healthy and serves the game with no console errors. Built in one session on the architecture the blackjack table next door established, deliberately reusing its store, modal, keyboard guard and audio mixer so that eight rounds of review there are not re-learned here. A second session (2026-09-12) rebuilt the table's visual layer against the craps table as the bar, and folded this container into the arcade's compose stack.",
+  "handoffDate": "2026-12-28",
+  "status": "All 129 unit tests, the static export, typecheck and lint passed on 2026-12-28. The December polish adds speed-scaled settlement figures, stereo audio and costs per 100 hands at each seat’s stake. The engine, paytables and card visibility are unchanged. The statistical and container results below are from the September verification pass.",
   "whatWasBuilt": {
     "summary": "Engine first, driven by tests and by an exact enumeration of the whole game. Three Card Poker is small enough to solve outright — 22,100 player hands against the 18,424 the rest of the deck can make — so no figure this game prints is estimated, and the statistical suite exists to prove the engine deals the game those figures describe rather than to produce the figures.",
     "engine": [
@@ -20,6 +20,9 @@
       "strategy/autoplay.ts — the bot, which moves money only through the exported actions the buttons call."
     ],
     "ui": [
+      "Paytables lists each occupied seat’s expected loss per 100 hands, assuming Q-6-4 play and repeated opening bets. expectedCostPer100 uses tableFigures from the active rules, accounts for Play through the Ante edge, ignores unavailable side bets and rounds once to cents. No hands-per-hour assumption.",
+      "Audio follows physical seat IDs A, B and C at −0.55, 0 and +0.55, even if seats sit out. The dealer is centred. Cards and chips vary pitch slightly on each impact. Browsers without stereo panners use the original bus.",
+      "The store samples the speed once at settlement and passes the figure duration to the felt as --settle-duration. The figures finish 380 ms before the hold ends to allow for slow frames. FAST uses 600 ms, NORMAL 2420 ms and RELAXED 3820 ms. A speed change during the hold takes effect on the next hand. The per-seat sweep stagger stays independent.",
       "An SVG felt at a fixed viewBox with HTML positioned in the same coordinate space, scaled by one transform — two geometries, deep and shallow, chosen by the container's shape.",
       "The felt prints its own paytables from the rules in force, so changing a table reprints the cloth.",
       "Cards are the shared 54-PNG deck copied into public/cards, with a CSS 3D flip; nothing is ever dealt face up.",
@@ -83,7 +86,7 @@
   "commands": {
     "dev": "pnpm run dev",
     "build": "pnpm run build",
-    "test": "pnpm test — 115 tests, about six seconds. Run this constantly.",
+    "test": "pnpm test — 129 tests in 8 files.",
     "testStats": "pnpm run test:stats — 11 tests, about two and a half minutes: a million rounds through the real engine, and every six-card set enumerated.",
     "typecheck": "pnpm run typecheck — run `pnpm run build` once first on a fresh clone; LayoutProps is generated into .next/types.",
     "lint": "pnpm run lint — zero errors and zero warnings; keep it that way.",
@@ -143,15 +146,18 @@
   ],
   "verification": {
     "automated": [
-      "115 unit tests: hand ranking including the wheel and the mini royal, the qualifier, the strategy line, the best five of six against an independently written naive evaluator (20,000 random sets plus every straight flush, royal and four of a kind), every paytable's resolution and fallback, betting limits and the Play reserve, the deal's order and completeness, turn order with a Pair Plus-only seat, every settlement branch, conservation of money across a thousand rounds of every bet at three seats, the between-rounds paths, the advisor, and the store's seam.",
+      "2026-12-28 — coverage includes all three holds and mid-settlement speed changes, expected cost at different stakes and paytables, disabled bets, the stereo fallback, and a lone third seat with centred dealer cards.",
+      "The original suite covers hand ranking including the wheel and the mini royal, the qualifier, the strategy line, the best five of six against an independently written naive evaluator (20,000 random sets plus every straight flush, royal and four of a kind), every paytable's resolution and fallback, betting limits and the Play reserve, the deal's order and completeness, turn order with a Pair Plus-only seat, every settlement branch, conservation of money across a thousand rounds of every bet at three seats, the between-rounds paths, the advisor, and the store's seam.",
       "Fx.test.ts covers the one part of the effects layer with a decision in it, and every decision it pins is a rule about the game rather than about animation: that the Ante and its bonus collapse onto the one diamond they share, that a push lights nothing, that winnings end at the seat's plate and losses at the dealer's tray, that a folded hand gets no fanfare but a six card bonus behind a fold still does, and that the qualifier is read off the dealer only once the hand is turned. Every fixture is played through the real engine from a stacked deck, so the settlements are the ones the game produces rather than ones written to match the assertion.",
-      "Fx.test.ts also pins the sweep: every spot at a beaten seat is cleared, a winner's and a push's are not, and the moment the chips go is the same moment the raked chip leaves -- if those two ever differ the felt shows a chip vanishing and then, separately, a chip arriving. 12 tests in that file, 115 in the suite.",
+      "Fx.test.ts also pins the sweep: every spot at a beaten seat is cleared, a winner's and a push's are not, and the moment the chips go is the same moment the raked chip leaves -- if those two ever differ the felt shows a chip vanishing and then, separately, a chip arriving. 12 tests in that file.",
       "analysis.test.ts re-derives every constant in analysis.ts from nothing on each run: the three-card counts, and the four strategies' totals summed over all 407,170,400 pairings.",
       "The computed edges are held against the figures the Wizard of Odds publishes for the same tables — four Ante Bonus, six Pair Plus and four 6 Card Bonus tables — to half a hundredth of a percent. They agreed on every table the first time it ran.",
       "analysis.sim.test.ts enumerates all 20,358,520 six-card sets and asserts the counts the 6 Card Bonus figures are built on.",
       "stats.sim.test.ts deals a million rounds through the real engine and checks the game against the exact figures, with every band computed from the run: the Ante and Play against both of its denominators, Pair Plus, the 6 Card Bonus, the play rate, the dealer's qualifying rate, all six three-card hand frequencies and all ten six-card ones, plus two more strategies over 300,000 rounds each."
     ],
     "manual": [
+      "2026-12-28 — Headless Chromium 153 loaded the static export with zero console, page or HTTP errors. Tested three seats at 1280×800 and opened Paytables at 844×390. Per-seat costs were $112.92 for $10 Ante and $5 on each side bet, $36.38 for $5 Pair Plus alone and $16.86 for a $5 Ante, before and during the deal. Verified the stereo panners and a chip drop without panner support.",
+      "2026-12-28 — Observed all seven figures finish before removal at each speed. With all three seats playing all four wagers, every figure finished in three additional FAST rounds (12, 13 and 12 figures).",
       "Played in a real browser at 1280x800: chips on all three spots, a round dealt, the hint pill showing what each choice is worth, a fold graded and priced, and the money checked by hand against the settlement (a non-qualifying dealer paid the Ante, pushed the Play, and the two side bets lost — $1,000 to $995 exactly).",
       "Zero console errors across the session; the only messages are React DevTools and HMR notices.",
       "The four dialogs opened by keyboard (C, B, comma, ?) and read: the strategy card's queen-high grid, the paytables matrices with the in-force column marked, the rules editor pricing every table where it is chosen.",
@@ -168,7 +174,7 @@
       "Screen readers. The controls carry roles and labels, the felt's SVG is aria-hidden and the settlement is announced in a live region, but nothing has been driven with VoiceOver or NVDA.",
       "prefers-reduced-motion has been written for and read in the code, but not exercised with the setting on. The visual pass added a three-way split to that rule, which makes exercising it more worth doing than it was.",
       "Docker on a non-amd64 host.",
-      "Three seats have now been sat, bet and dealt in a browser, but the other two were played by the bot rather than by hand — so turn order and the decision buttons have not been driven by a person across all three seats.",
+      "Automated browser clicks drove all three seats through Play, including the decision buttons. Three people have not played together on one device.",
       "The lamp's sway, the wood grain and the cloth's nap have been judged on a downscaled screenshot rather than on a real display. They are subtle by design and the screenshots lose exactly the detail they consist of.",
       "The felt's effects have not been watched on a phone, where the compact geometry places the settlement figures below each spot rather than beside it and a burst has less room above the cards."
     ],
@@ -233,9 +239,6 @@
     "Sound is unlistened to, and the mixer's own header says to measure rather than nudge.",
     "No service worker, so the installed app still needs the network to load.",
     "nginx.conf binds `listen [::]:80` unconditionally, so the container will not start on a Docker host with no IPv6 stack. The identical two lines are in craps, Dragon's Shrine and blackjack, so all four behave the same way; if it is ever worth fixing it should be fixed across all four at once.",
-    "The trainer prices play-or-fold and says nothing about whether to make the side bets at all, beyond the house edges printed everywhere. A 'what this bet costs you per hour at your stake' line on the felt would be the honest next step.",
-    "Three seats have been sat and dealt in a browser, but the other two seats were played by the bot; nobody has driven all three by hand.",
-    "The settlement figure's rise-and-fade is a fixed 2,800ms while the settlement hold is scaled by the dealing speed, so on FAST the round clears at about 980ms and the figures are cut off mid-animation. That is arguably what FAST means, and it is also the only place in the game where a duration is not scaled with the rest.",
     "The autoplay bot and the strategies it offers are priced exactly, but it flat-bets and has no bankroll management; there is no equivalent of the blackjack table's betting ramp because there is nothing to count."
   ],
   "sources": {

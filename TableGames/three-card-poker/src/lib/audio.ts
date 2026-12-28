@@ -33,6 +33,27 @@
  *    thing this room is not.
  */
 
+import type { SeatId } from './engine/types';
+
+const SEAT_PAN: Record<SeatId, number> = { A: -0.55, B: 0, C: 0.55 };
+
+/** Pan by physical seat, even when the first or middle seat sits out. The dealer is centred. */
+export function seatPan(id: SeatId | null): number {
+  return id === null ? 0 : SEAT_PAN[id];
+}
+
+/** Keep the original bus (and its mute behaviour) on browsers without stereo panning. */
+export function spatialOutput(out: AudioNode, pan: number): AudioNode {
+  if (!pan || !Number.isFinite(pan) || typeof out.context.createStereoPanner !== 'function') return out;
+  const stereo = out.context.createStereoPanner();
+  stereo.pan.value = Math.min(1, Math.max(-1, pan));
+  stereo.connect(out);
+  return stereo;
+}
+
+/** Keep both layers of a single impact at the same small pitch offset. */
+const pitchJitter = () => 1 + (Math.random() - 0.5) * 0.036;
+
 /* ------------------------------------------------------------------ *
  * The bus
  * ------------------------------------------------------------------ */
@@ -113,10 +134,10 @@ export function audioEnabled(): boolean {
   return enabled;
 }
 
-function ready(): { ctx: AudioContext; bus: GainNode } | null {
+function ready(pan: number): { ctx: AudioContext; bus: AudioNode } | null {
   if (!enabled || !ctx || !bus) return null;
   if (ctx.state === 'suspended') void ctx.resume();
-  return { ctx, bus };
+  return { ctx, bus: spatialOutput(bus, pan) };
 }
 
 /* ------------------------------------------------------------------ *
@@ -125,6 +146,7 @@ function ready(): { ctx: AudioContext; bus: GainNode } | null {
 
 interface NoiseOpts {
   delay?: number;
+  pan?: number;
   gain?: number;
   /** Bandpass centre, in Hz. */
   freq?: number;
@@ -136,6 +158,7 @@ interface NoiseOpts {
 
 function noise({
   delay = 0,
+  pan = 0,
   gain = 0.2,
   freq = 2000,
   q = 1,
@@ -143,7 +166,7 @@ function noise({
   decay = 0.08,
   type = 'bandpass',
 }: NoiseOpts): void {
-  const a = ready();
+  const a = ready(pan);
   if (!a || !noiseBuffer) return;
   const t = a.ctx.currentTime + delay;
 
@@ -172,6 +195,7 @@ function noise({
 
 interface ToneOpts {
   delay?: number;
+  pan?: number;
   gain?: number;
   freq: number;
   /** Slide to this frequency over the life of the note, if given. */
@@ -183,6 +207,7 @@ interface ToneOpts {
 
 function tone({
   delay = 0,
+  pan = 0,
   gain = 0.15,
   freq,
   to,
@@ -190,7 +215,7 @@ function tone({
   decay = 0.18,
   type = 'sine',
 }: ToneOpts): void {
-  const a = ready();
+  const a = ready(pan);
   if (!a) return;
   const t = a.ctx.currentTime + delay;
 
@@ -221,36 +246,39 @@ function tone({
  * felt (lower, shorter). `hard` is 0..1 and moves both the brightness and the
  * level, so the last card of a stack genuinely sounds like it was set down.
  */
-export function sndCard(delay = 0, hard = 0.5): void {
-  noise({ delay, gain: 0.1 + hard * 0.06, freq: 2600 + hard * 1800, q: 0.7, attack: 0.001, decay: 0.045 });
-  noise({ delay: delay + 0.02, gain: 0.07 + hard * 0.05, freq: 420, q: 1.4, attack: 0.001, decay: 0.06 });
+export function sndCard(delay = 0, hard = 0.5, pan = 0): void {
+  const pitch = pitchJitter();
+  noise({ pan, delay, gain: 0.1 + hard * 0.06, freq: (2600 + hard * 1800) * pitch, q: 0.7, attack: 0.001, decay: 0.045 });
+  noise({ pan, delay: delay + 0.02, gain: 0.07 + hard * 0.05, freq: 420 * pitch, q: 1.4, attack: 0.001, decay: 0.06 });
 }
 
 /** A card turning over: the same slide, backwards and softer. */
-export function sndFlip(delay = 0): void {
-  noise({ delay, gain: 0.09, freq: 1500, q: 0.8, attack: 0.004, decay: 0.07 });
-  noise({ delay: delay + 0.05, gain: 0.11, freq: 3200, q: 0.9, attack: 0.001, decay: 0.04 });
+export function sndFlip(delay = 0, pan = 0): void {
+  const pitch = pitchJitter();
+  noise({ pan, delay, gain: 0.09, freq: 1500 * pitch, q: 0.8, attack: 0.004, decay: 0.07 });
+  noise({ pan, delay: delay + 0.05, gain: 0.11, freq: 3200 * pitch, q: 0.9, attack: 0.001, decay: 0.04 });
 }
 
 /** A clay chip landing on felt. */
-export function sndChip(delay = 0, stack = 1): void {
+export function sndChip(delay = 0, stack = 1, pan = 0): void {
   const n = Math.min(4, Math.max(1, Math.round(stack)));
   for (let i = 0; i < n; i++) {
     const d = delay + i * 0.022 + Math.random() * 0.008;
-    noise({ delay: d, gain: 0.11, freq: 5200 + Math.random() * 1400, q: 2.2, attack: 0.0008, decay: 0.03 });
-    tone({ delay: d, gain: 0.05, freq: 620 + Math.random() * 90, to: 380, attack: 0.001, decay: 0.05, type: 'triangle' });
+    const pitch = pitchJitter();
+    noise({ pan, delay: d, gain: 0.11, freq: (5200 + Math.random() * 1400) * pitch, q: 2.2, attack: 0.0008, decay: 0.03 });
+    tone({ pan, delay: d, gain: 0.05, freq: (620 + Math.random() * 90) * pitch, to: 380 * pitch, attack: 0.001, decay: 0.05, type: 'triangle' });
   }
 }
 
 /** Chips pushed across the felt to a winner. */
-export function sndPush(delay = 0): void {
-  noise({ delay, gain: 0.07, freq: 900, q: 0.6, attack: 0.02, decay: 0.22, type: 'lowpass' });
-  sndChip(delay + 0.12, 3);
+export function sndPush(delay = 0, pan = 0): void {
+  noise({ pan, delay, gain: 0.07, freq: 900, q: 0.6, attack: 0.02, decay: 0.22, type: 'lowpass' });
+  sndChip(delay + 0.12, 3, pan);
 }
 
 /** The dealer's hand sweeping lost chips off the layout. */
-export function sndSweep(delay = 0): void {
-  const a = ready();
+export function sndSweep(delay = 0, pan = 0): void {
+  const a = ready(pan);
   if (!a || !noiseBuffer) return;
   const t = a.ctx.currentTime + delay;
   const src = a.ctx.createBufferSource();
@@ -287,10 +315,10 @@ export function sndShuffle(delay = 0): void {
  * A win. A rising major third, which is the smallest interval that reads as
  * good news without sounding like a jingle.
  */
-export function sndWin(delay = 0): void {
-  tone({ delay, gain: 0.1, freq: 523.25, attack: 0.006, decay: 0.16, type: 'triangle' });
-  tone({ delay: delay + 0.075, gain: 0.09, freq: 659.25, attack: 0.006, decay: 0.24, type: 'triangle' });
-  sndPush(delay + 0.05);
+export function sndWin(delay = 0, pan = 0): void {
+  tone({ pan, delay, gain: 0.1, freq: 523.25, attack: 0.006, decay: 0.16, type: 'triangle' });
+  tone({ pan, delay: delay + 0.075, gain: 0.09, freq: 659.25, attack: 0.006, decay: 0.24, type: 'triangle' });
+  sndPush(delay + 0.05, pan);
 }
 
 /**
@@ -298,28 +326,27 @@ export function sndWin(delay = 0): void {
  * shape, a fifth higher and with a third note, because a bonus is the part of
  * this game that pays more than even money.
  */
-export function sndBonus(delay = 0): void {
-  tone({ delay, gain: 0.11, freq: 659.25, attack: 0.005, decay: 0.14, type: 'triangle' });
-  tone({ delay: delay + 0.07, gain: 0.1, freq: 830.61, attack: 0.005, decay: 0.16, type: 'triangle' });
-  tone({ delay: delay + 0.15, gain: 0.11, freq: 987.77, attack: 0.005, decay: 0.42, type: 'triangle' });
-  sndPush(delay + 0.16);
+export function sndBonus(delay = 0, pan = 0): void {
+  tone({ pan, delay, gain: 0.11, freq: 659.25, attack: 0.005, decay: 0.14, type: 'triangle' });
+  tone({ pan, delay: delay + 0.07, gain: 0.1, freq: 830.61, attack: 0.005, decay: 0.16, type: 'triangle' });
+  tone({ pan, delay: delay + 0.15, gain: 0.11, freq: 987.77, attack: 0.005, decay: 0.42, type: 'triangle' });
+  sndPush(delay + 0.16, pan);
 }
 
-/** A loss. One low note, falling, and the sweep. */
-export function sndLose(delay = 0): void {
-  tone({ delay, gain: 0.08, freq: 196, to: 130, attack: 0.008, decay: 0.3, type: 'sine' });
-  sndSweep(delay + 0.02);
+/** The loss note. The store schedules each losing seat's sweep on its own beat. */
+export function sndLose(delay = 0, pan = 0): void {
+  tone({ pan, delay, gain: 0.08, freq: 196, to: 130, attack: 0.008, decay: 0.3, type: 'sine' });
 }
 
 /** A push. Flat, neutral, over as soon as it starts. */
-export function sndPushResult(delay = 0): void {
-  tone({ delay, gain: 0.06, freq: 392, attack: 0.006, decay: 0.14, type: 'sine' });
+export function sndPushResult(delay = 0, pan = 0): void {
+  tone({ pan, delay, gain: 0.06, freq: 392, attack: 0.006, decay: 0.14, type: 'sine' });
 }
 
 /** A fold: the three cards pushed back across the felt, and the chips swept up. */
-export function sndFold(delay = 0): void {
-  noise({ delay, gain: 0.07, freq: 1100, q: 0.7, attack: 0.01, decay: 0.12 });
-  sndSweep(delay + 0.08);
+export function sndFold(delay = 0, pan = 0): void {
+  noise({ pan, delay, gain: 0.07, freq: 1100, q: 0.7, attack: 0.01, decay: 0.12 });
+  sndSweep(delay + 0.08, pan);
 }
 
 /* --- interface --- */
@@ -347,7 +374,7 @@ export function sndMachine(delay = 0): void {
 }
 
 /** The trainer marking a play wrong. Quiet enough not to punish. */
-export function sndWrong(delay = 0): void {
-  tone({ delay, gain: 0.05, freq: 330, attack: 0.004, decay: 0.08, type: 'sine' });
-  tone({ delay: delay + 0.09, gain: 0.05, freq: 262, attack: 0.004, decay: 0.14, type: 'sine' });
+export function sndWrong(delay = 0, pan = 0): void {
+  tone({ pan, delay, gain: 0.05, freq: 330, attack: 0.004, decay: 0.08, type: 'sine' });
+  tone({ pan, delay: delay + 0.09, gain: 0.05, freq: 262, attack: 0.004, decay: 0.14, type: 'sine' });
 }

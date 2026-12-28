@@ -92,6 +92,7 @@ export function Surface({
   const ref = React.useRef<HTMLDivElement>(null);
   const { g, scale, outer } = useFelt(ref);
   const speed = useGame((s) => s.prefs.speed);
+  const figureMs = useGame((s) => s.settlementFigureMs);
 
   /*
    * The order hands were dealt in: seats in the round, left to right, and the
@@ -135,6 +136,7 @@ export function Surface({
           style={{
             width: g.w,
             height: g.h,
+            ['--settle-duration' as string]: `${figureMs}ms`,
             transform: `translate(${g.rail * scale}px, ${g.rail * scale}px) scale(${scale})`,
           }}
         >
