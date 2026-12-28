@@ -18,11 +18,14 @@
  */
 
 import * as React from 'react';
-import { P, darken, glint, lighten, murk } from '@/components/symbols/palette';
+import { P, blend, darken, glint, lighten, murk } from '@/components/symbols/palette';
 
 function S({ o, c, a }: { o: number; c: string; a?: number }): React.JSX.Element {
   return <stop offset={`${o * 100}%`} style={{ stopColor: c, stopOpacity: a }} />;
 }
+
+/** Red lacquer over dark timber: the shrine's cinnabar, warmed with old gold. */
+const MAHOGANY = blend(P.cinnabar800, P.gold900, 0.42);
 
 export interface FrameProps {
   /** Outer size of the cabinet, in CSS pixels. */
@@ -61,9 +64,19 @@ export function Frame({ width, height, inset, cell, gap, reels }: FrameProps): R
           <S o={1} c={P.gold800} />
         </linearGradient>
         <linearGradient id={`${u}L`} x1="0" y1="0" x2="0.2" y2="1">
-          <S o={0} c={P.cinnabar700} />
-          <S o={0.45} c={P.cinnabar900} />
-          <S o={1} c={darken(P.cinnabar900, 0.45)} />
+          <S o={0} c={lighten(MAHOGANY, 0.12)} />
+          <S o={0.22} c={MAHOGANY} />
+          <S o={0.55} c={darken(MAHOGANY, 0.5)} />
+          <S o={1} c={darken(MAHOGANY, 0.72)} />
+        </linearGradient>
+        {/* Polish: where the lamp above the cabinet lands on the lacquer. It
+            fades out by a third of the way down, because the lower rails are
+            facing away from it. */}
+        <linearGradient id={`${u}P`} x1="0" y1="0" x2="1" y2="0.35">
+          <S o={0} c="#ffffff" a={0.08} />
+          <S o={0.3} c="#ffffff" a={0.5} />
+          <S o={0.46} c="#ffffff" a={0.1} />
+          <S o={0.8} c="#ffffff" a={0} />
         </linearGradient>
         {/* The aperture's inner shadow: the glass is recessed, so the frame
             throws onto the top of the reels. */}
@@ -85,6 +98,28 @@ export function Frame({ width, height, inset, cell, gap, reels }: FrameProps): R
         fill="none"
         strokeWidth={inset}
         style={{ stroke: `url(#${u}L)` }}
+      />
+      {/* Obsidian fillet: the outer third of the face steps back into black, so
+          the timber reads as a raised moulding rather than a flat band. */}
+      <rect
+        x={inset * 0.2}
+        y={inset * 0.2}
+        width={width - inset * 0.4}
+        height={height - inset * 0.4}
+        rx={r + inset * 0.3}
+        fill="none"
+        strokeWidth={inset * 0.26}
+        style={{ stroke: P.ink950, opacity: 0.82 }}
+      />
+      <rect
+        x={inset * 0.36}
+        y={inset * 0.36}
+        width={width - inset * 0.72}
+        height={height - inset * 0.72}
+        rx={r + inset * 0.14}
+        fill="none"
+        strokeWidth={Math.max(0.75, inset * 0.05)}
+        style={{ stroke: `url(#${u}P)` }}
       />
       {/* Bead run. A dashed stroke is a row of studs for the price of one node,
           and it is the detail that makes the frame read as made rather than
@@ -122,6 +157,29 @@ export function Frame({ width, height, inset, cell, gap, reels }: FrameProps): R
         fill="none"
         strokeWidth={Math.max(2, inlay)}
         style={{ stroke: `url(#${u}G)` }}
+      />
+      {/* The bevel on the inner gilt: a lit arris on its outside edge and a cut
+          line where it meets the glass. Two hairlines, and the gold has a
+          section instead of being a stripe. */}
+      <rect
+        x={inset - inlay * 1.5}
+        y={inset - inlay * 1.5}
+        width={width - (inset - inlay * 1.5) * 2}
+        height={height - (inset - inlay * 1.5) * 2}
+        rx={innerR + inlay * 1.5}
+        fill="none"
+        strokeWidth={0.9}
+        style={{ stroke: lighten(P.gold200, 0.3), opacity: 0.6 }}
+      />
+      <rect
+        x={inset - 0.6}
+        y={inset - 0.6}
+        width={width - inset * 2 + 1.2}
+        height={height - inset * 2 + 1.2}
+        rx={innerR}
+        fill="none"
+        strokeWidth={1.2}
+        style={{ stroke: P.ink950, opacity: 0.85 }}
       />
       {/* Chamfer highlight along the top and left of the frame face. */}
       <path

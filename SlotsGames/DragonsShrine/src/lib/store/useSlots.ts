@@ -49,6 +49,7 @@ import {
   AUTOPLAY_GAP,
   BET_LADDER,
   DEFAULT_BET_INDEX,
+  DEFAULT_REALITY_CHECK_MINUTES,
   REBUY_AMOUNT,
   STARTING_BANKROLL,
   TAKEOVER_FROM,
@@ -78,6 +79,7 @@ import {
 import { createRng, randomSeed, type Rng } from '@/lib/engine/rng';
 import {
   playSound,
+  reelPan,
   setMasterLevel,
   setMusicEnabled,
   setMusicLevel,
@@ -89,7 +91,24 @@ import {
   unlockAudio,
 } from '@/lib/audio';
 
-import type { Highlight, Preferences, SlotsState, SoundName } from './contract';
+import type {
+  AutoplayLimits,
+  Highlight,
+  Preferences,
+  RecoveryReport,
+  SlotsState,
+  SoundName,
+} from './contract';
+import {
+  checkMinutes,
+  openRun,
+  realityCheckDue,
+  runStop,
+  sessionElapsedMs,
+  stopNotice,
+  takeRealityCheck,
+  type AutoplayStop,
+} from './responsible';
 import { beatMs, countUp, timeline, type Beat, type CountUp, type Tempo, type Timeline } from './sequence';
 
 /* ------------------------------------------------------------------ *
@@ -102,7 +121,12 @@ import { beatMs, countUp, timeline, type Beat, type CountUp, type Tempo, type Ti
  * ------------------------------------------------------------------ */
 
 import { spin as engineSpin, type SpinContext } from '@/lib/engine/spin';
-import { applyFreeSpin, startFreeSpins, trailMultiplier } from '@/lib/engine/features';
+import {
+  applyFreeSpin,
+  freeSpinsRemaining,
+  startFreeSpins,
+  trailMultiplier,
+} from '@/lib/engine/features';
 import { finishHold, holdRespin, startHold } from '@/lib/engine/holdwin';
 import { canGamble as engineCanGamble, gamble as engineGamble } from '@/lib/engine/gamble';
 import { buyCost, buyForce } from '@/lib/engine/buy';
@@ -139,15 +163,6 @@ const PERSIST_VERSION = 1;
 
 /** How many spins the history strip remembers. Beyond this nobody is looking. */
 const HISTORY_LIMIT = 40;
-
-/**
- * The win that interrupts an autoplay run.
- *
- * Autoplay exists so a player can watch rather than press, and the one thing it
- * must not do is spin straight past the moment they were watching for. A BIG
- * (15x) hit is where the machine stops and hands control back.
- */
-const AUTOPLAY_PAUSE_TIER: WinTier = 'BIG';
 
 /** Gap between one orb's lock and the next during the hold-and-win intro. */
 const ORB_LOCK_STAGGER_MS = 90;
@@ -256,6 +271,17 @@ let announcedJackpots: JackpotId[] = [];
  * paid for.
  */
 let boughtPending = false;
+
+/**
+ * The spin whose money has been decided but not yet banked.
+ *
+ * Set the moment the engine answers and cleared the moment the win reaches the
+ * bankroll, so that {@link recover} can tell a spin that still owes the player
+ * from one that has already paid. Nothing else on the machine can: `result`
+ * stays on the glass long after it has settled. `folded` is whether a free
+ * spin has been counted into its session yet, which happens between the two.
+ */
+let unsettled: { result: SpinResult; mode: 'BASE' | 'FREE'; folded: boolean } | null = null;
 
 /**
  * Whether the audio context has been woken yet.
@@ -419,6 +445,7 @@ const DEFAULT_PREFS: Preferences = {
   reducedMotion: false,
   showLines: true,
   leftHanded: false,
+  realityCheckMinutes: DEFAULT_REALITY_CHECK_MINUTES,
 };
 
 /**
@@ -504,9 +531,15 @@ function freshState(seed: string, prefs: Preferences, bankroll = STARTING_BANKRO
 
     seed,
     startedAt: Date.now(),
+    sessionPausedAt: null as number | null,
+    sessionBase: { spins: 0, wagered: 0, won: 0 },
+    realityCheckFrom: 0,
+    realityCheck: null,
     stats: emptyStats(bankroll),
     history: [],
     autoplay: null,
+    notice: null,
+    recovery: null,
     prefs,
     message: null,
   };
@@ -522,7 +555,15 @@ function freshState(seed: string, prefs: Preferences, bankroll = STARTING_BANKRO
  */
 function initialState(): SlotsState {
   return {
-    ...freshState(sessionSeed, { ...DEFAULT_PREFS, reducedMotion: osReducedMotion() }),
+    /*
+     * The OS motion setting is NOT read here. React hydrates against this
+     * object, and the static HTML was rendered on a machine with no OS setting
+     * to read, so a first render that knew better would not match it (React
+     * #418, and the whole tree thrown away). The watcher at the bottom of this
+     * file applies the setting as the module loads, before the first paint
+     * that can move.
+     */
+    ...freshState(sessionSeed, { ...DEFAULT_PREFS }),
 
     /* --- commands: every one of them delegates downward --- */
     spin: () => beginPlayerSpin(),
@@ -531,7 +572,8 @@ function initialState(): SlotsState {
     betUp: () => stepBet(1),
     betDown: () => stepBet(-1),
     maxBet: () => changeBet(BET_LADDER.length - 1),
-    startAutoplay: (count: number) => beginAutoplay(count),
+    startAutoplay: (count: number, limits?: Partial<AutoplayLimits>) =>
+      beginAutoplay(count, limits),
     stopAutoplay: () => endAutoplay(),
     buyFeature: (option: BuyOption) => buy(option),
     startGamble: () => openGamble(),
@@ -542,6 +584,12 @@ function initialState(): SlotsState {
     setPref: (key, value) => applyPref(key, value),
     newSession: (seed?: string) => restart(seed),
     dismissMessage: () => clearMessage(),
+    pollRealityCheck: () => void realityCheckHolds(),
+    acknowledgeRealityCheck: () => answerRealityCheck(),
+    takeBreak: () => goOnBreak(),
+    pauseSession: () => stopClock(),
+    resumeSession: () => startClock(),
+    recoverFromError: () => recover(),
   };
 }
 
@@ -596,12 +644,18 @@ export const useSlots = create<SlotsState>()(
 
         return {
           ...currentState,
-          prefs: { ...DEFAULT_PREFS, ...saved?.prefs },
+          prefs: {
+            ...DEFAULT_PREFS,
+            ...saved?.prefs,
+            realityCheckMinutes: checkMinutes(saved?.prefs?.realityCheckMinutes),
+          },
           bankroll,
           betIndex,
           betPerLine: betPerLineAt(betIndex),
           totalBet: totalBetAt(betIndex),
           stats,
+          // The clock starts from zero on every visit and `stats` does not.
+          sessionBase: { spins: stats.spins, wagered: stats.wagered, won: stats.won },
           history: Array.isArray(saved?.history) ? saved.history.slice(0, HISTORY_LIMIT) : [],
         };
       },
@@ -655,7 +709,7 @@ export const useSlots = create<SlotsState>()(
  */
 function beginPlayerSpin(): void {
   const s = useSlots.getState();
-  if (s.phase !== 'IDLE') return;
+  if (s.phase !== 'IDLE' || realityCheckHolds()) return;
 
   if (s.bankroll < s.totalBet) {
     playSound('error');
@@ -676,6 +730,8 @@ function chargeAndSpin(force?: BuyForce): void {
 
   useSlots.setState((prev) => ({
     bankroll: prev.bankroll - stake.totalBet,
+    notice: null,
+    recovery: null,
     stats: {
       ...prev.stats,
       spins: prev.stats.spins + 1,
@@ -707,6 +763,7 @@ function launch(mode: 'BASE' | 'FREE', stake: Stake, force?: BuyForce): void {
     force,
   };
   const result = engineSpin(ctx);
+  unsettled = { result, mode, folded: false };
 
   useSlots.setState((prev) => ({
     phase: mode === 'FREE' ? 'FREE_SPINS' : 'SPINNING',
@@ -755,7 +812,7 @@ function scheduleLanding(result: SpinResult, mode: 'BASE' | 'FREE', alive: () =>
             reels[reel] = 'TEASE';
             return { reels };
           });
-          playSound('anticipation');
+          playSound('anticipation', { pan: reelPan(reel) });
         });
         tl.hold(ms(TIMING.anticipation, 'tease'));
       }
@@ -788,13 +845,20 @@ function landReel(reel: number, result: SpinResult, teased: boolean): void {
     return { grid, reels };
   });
 
-  playSound(teased ? 'reelStopTease' : 'reelStop');
+  // The tease is a loop and does not end itself. It carries through into the
+  // next reel when that one is teasing too, so it keeps climbing rather than
+  // starting over, and stops dead on the reel that resolves it.
+  if (teased && !result.anticipation.includes(reel + 1)) stopLoop('anticipation');
+
+  // Every voice of a landing comes from where the reel is standing.
+  const pan = reelPan(reel);
+  playSound(teased ? 'reelStopTease' : 'reelStop', { pan });
 
   // The specials get their own voice on landing, because by the time the win
   // presentation starts it is too late for the player to have felt them arrive.
   const column = result.grid[reel];
-  if (column.includes('SCATTER')) playSound('scatterLand', { delay: 0.05 });
-  if (column.includes('ORB')) playSound('orbLand', { delay: 0.05 });
+  if (column.includes('SCATTER')) playSound('scatterLand', { delay: 0.05, pan });
+  if (column.includes('ORB')) playSound('orbLand', { delay: 0.05, pan });
 }
 
 /**
@@ -841,6 +905,7 @@ function afterLanding(result: SpinResult, mode: 'BASE' | 'FREE'): void {
     const before = useSlots.getState().free;
     if (before) {
       const after = applyFreeSpin(before, result);
+      if (unsettled) unsettled.folded = true;
       useSlots.setState((prev) => ({
         free: after,
         stats: { ...prev.stats, freeSpins: prev.stats.freeSpins + 1 },
@@ -981,6 +1046,7 @@ function settleSpin(result: SpinResult, mode: 'BASE' | 'FREE'): void {
   const won = result.totalWin;
   const stake = mode === 'FREE' ? useSlots.getState().free?.totalBet ?? 0 : useSlots.getState().totalBet;
 
+  unsettled = null;
   bank(won, stake, mode === 'FREE');
   meter?.finish();
 
@@ -1064,18 +1130,14 @@ function toIdle(lastWin: number): void {
     canGamble: offer,
   });
 
-  advanceAutoplay(lastWin);
+  if (!realityCheckHolds()) advanceAutoplay();
 }
 
 /* ------------------------------------------------------------------ *
  * Free spins -- the Shrine of Flames
  * ------------------------------------------------------------------ */
 
-/** Route a trigger to its feature. Both start the same way: a card, then the run. */
-function enterFeature(trigger: FeatureTrigger, result: SpinResult): void {
-  const bought = boughtPending;
-  boughtPending = false;
-
+function countTrigger(trigger: FeatureTrigger): void {
   useSlots.setState((prev) => ({
     stats: {
       ...prev.stats,
@@ -1085,12 +1147,21 @@ function enterFeature(trigger: FeatureTrigger, result: SpinResult): void {
       },
     },
   }));
+}
+
+/** Route a trigger to its feature. Both start the same way: a card, then the run. */
+function enterFeature(trigger: FeatureTrigger, result: SpinResult): void {
+  const bought = boughtPending;
+  boughtPending = false;
+
+  countTrigger(trigger);
 
   // Autoplay is for the stretch where nothing is happening. A feature is the
-  // opposite of that, so the run ends here rather than resuming afterwards --
-  // a player who set fifty spins going and walked back to find the shrine lit
-  // should find it waiting for them, not four spins into the next fifty.
-  endAutoplay();
+  // opposite of that, so unless the player asked otherwise the run ends here
+  // rather than resuming afterwards -- someone who set fifty spins going and
+  // walked back to find the shrine lit should find it waiting for them, not
+  // four spins into the next fifty.
+  if (useSlots.getState().autoplay?.stopOnFeature) endAutoplay('FEATURE');
 
   playSound('featureTrigger');
   if (trigger.feature === 'FREE_SPINS') enterFreeSpins(trigger, bought);
@@ -1242,8 +1313,8 @@ function enterHold(result: SpinResult, bought: boolean): void {
     // The triggering orbs lock one at a time. Six of them arriving on the same
     // frame is a state change; six of them arriving 90ms apart is a feature
     // starting, and the difference is entirely in the stagger.
-    hold.orbs.forEach(() => {
-      tl.then(() => playSound('orbLock'));
+    hold.orbs.forEach((orb) => {
+      tl.then(() => playSound('orbLock', { pan: reelPan(orb.reel) }));
       tl.hold(ms(ORB_LOCK_STAGGER_MS, 'motion'));
     });
 
@@ -1281,7 +1352,7 @@ function nextRespin(): void {
 
   playSound('holdRespin');
   for (const orb of respin.landed) {
-    playSound('orbLand');
+    playSound('orbLand', { pan: reelPan(orb.reel) });
     if (orb.award.kind === 'JACKPOT') announceJackpot(orb.award.jackpot);
   }
   for (const jackpot of respin.jackpots) announceJackpot(jackpot);
@@ -1301,14 +1372,34 @@ function nextRespin(): void {
 function announceJackpot(jackpot: JackpotId): void {
   announcedJackpots.push(jackpot);
   playSound(JACKPOT_SOUND[jackpot]);
+  countJackpot(jackpot);
+  useSlots.setState({ jackpotWon: jackpot, banner: `${jackpot} JACKPOT` });
+}
+
+/** The session's own tally, without the ceremony. */
+function countJackpot(jackpot: JackpotId): void {
   useSlots.setState((prev) => ({
-    jackpotWon: jackpot,
-    banner: `${jackpot} JACKPOT`,
     stats: {
       ...prev.stats,
       jackpots: { ...prev.stats.jackpots, [jackpot]: prev.stats.jackpots[jackpot] + 1 },
     },
   }));
+}
+
+/**
+ * The jackpots in `settled` that this link has not already shouted about.
+ *
+ * `finishHold` names every jackpot on the board, including the ones announced
+ * as their orbs landed. Counted rather than de-duplicated: two MINI orbs are
+ * two MINI jackpots.
+ */
+function unannounced(settled: readonly JackpotId[]): JackpotId[] {
+  const outstanding = [...announcedJackpots];
+  return settled.filter((jackpot) => {
+    const seen = outstanding.indexOf(jackpot);
+    if (seen >= 0) outstanding.splice(seen, 1);
+    return seen < 0;
+  });
 }
 
 /**
@@ -1328,15 +1419,7 @@ function endHold(): void {
   const settlement = finishHold(hold);
   const total = settlement.total;
 
-  // `finishHold` names every jackpot on the board, including the ones already
-  // shouted about as their orbs landed. Announce only the difference, counted
-  // rather than de-duplicated: two MINI orbs are two MINI jackpots.
-  const outstanding = [...announcedJackpots];
-  for (const jackpot of settlement.jackpots) {
-    const seen = outstanding.indexOf(jackpot);
-    if (seen >= 0) outstanding.splice(seen, 1);
-    else announceJackpot(jackpot);
-  }
+  for (const jackpot of unannounced(settlement.jackpots)) announceJackpot(jackpot);
 
   bank(total, hold.totalBet, false);
 
@@ -1389,6 +1472,7 @@ function endHold(): void {
 function openGamble(): void {
   const s = useSlots.getState();
   if (s.phase !== 'IDLE' || !s.canGamble || s.win <= 0) return;
+  if (realityCheckHolds()) return;
   if (!engineCanGamble(s.win, s.totalBet)) return;
 
   cancelSequence();
@@ -1498,9 +1582,18 @@ function closeGamble(): void {
  * Autoplay
  * ------------------------------------------------------------------ */
 
-function beginAutoplay(count: number): void {
+/**
+ * Start a run.
+ *
+ * The limits are resolved to cents here, once, against the stake the run is
+ * starting at. The stake cannot move while a run is live, so there is nothing
+ * for them to drift from.
+ */
+function beginAutoplay(count: number, limits: Partial<AutoplayLimits> = {}): void {
   const s = useSlots.getState();
-  if (s.phase !== 'IDLE') return;
+  if (s.phase !== 'IDLE' || realityCheckHolds()) return;
+  const run = openRun(count, limits, s.totalBet, s.stats);
+  if (!run) return;
   if (s.bankroll < s.totalBet) {
     playSound('error');
     useSlots.setState({ message: 'Not enough credit to start autoplay.' });
@@ -1508,22 +1601,29 @@ function beginAutoplay(count: number): void {
   }
   wakeAudio();
   playSound('buttonToggle');
-  useSlots.setState({ autoplay: { left: count, total: count }, canGamble: false });
+  useSlots.setState({ autoplay: run, canGamble: false, notice: null });
   takeAutoplayTurn();
 }
 
-function endAutoplay(): void {
+/**
+ * End the run, and say why when it was not the player who ended it.
+ *
+ * The reason goes to `notice` rather than `message`: a message is a dialog that
+ * offers to add funds, which is the last thing a loss limit should lead to.
+ */
+function endAutoplay(why?: AutoplayStop): void {
   if (autoTimer !== null) {
     clearTimeout(autoTimer);
     autoTimer = null;
   }
-  if (useSlots.getState().autoplay) useSlots.setState({ autoplay: null });
+  const run = useSlots.getState().autoplay;
+  if (run) useSlots.setState({ autoplay: null, ...(why ? { notice: stopNotice(why, run) } : {}) });
 }
 
 /** Spend one of the run's spins. */
 function takeAutoplayTurn(): void {
   const s = useSlots.getState();
-  if (!s.autoplay || s.phase !== 'IDLE') return;
+  if (!s.autoplay || s.phase !== 'IDLE' || realityCheckHolds()) return;
 
   if (s.bankroll < s.totalBet) {
     endAutoplay();
@@ -1533,31 +1633,33 @@ function takeAutoplayTurn(): void {
   }
 
   useSlots.setState((prev) =>
-    prev.autoplay ? { autoplay: { ...prev.autoplay, left: prev.autoplay.left - 1 } } : {},
+    prev.autoplay
+      ? {
+          autoplay: {
+            ...prev.autoplay,
+            left: prev.autoplay.left - 1,
+            wonBefore: prev.stats.won,
+          },
+        }
+      : {},
   );
   chargeAndSpin();
 }
 
 /**
- * Whether the run continues, decided the moment a spin settles.
+ * Whether the run continues, decided the moment a paid spin settles.
  *
- * Four things stop it, and all four are the same idea: autoplay is for the
- * stretch of a session where nothing is happening, and the instant something
- * happens it hands control back. A feature triggered, a win worth looking at,
- * the money ran out, or the count reached zero.
+ * Only reached once the spin and anything it triggered are in the bankroll, so
+ * the limits are tested against settled money and a stop here means no further
+ * stake is ever taken. The rules themselves are `runStop` in `responsible.ts`.
  */
-function advanceAutoplay(lastWin: number): void {
+function advanceAutoplay(): void {
   const s = useSlots.getState();
   if (!s.autoplay) return;
 
-  const tier = winTier(lastWin, s.totalBet);
-  if (s.free || s.hold) return; // a feature owns the machine; the run is over
-  if (tierAtLeast(tier, AUTOPLAY_PAUSE_TIER)) {
-    endAutoplay();
-    return;
-  }
-  if (s.autoplay.left <= 0) {
-    endAutoplay();
+  const why = runStop(s.autoplay, s.stats);
+  if (why) {
+    endAutoplay(why);
     return;
   }
   if (s.bankroll < s.totalBet) {
@@ -1576,6 +1678,180 @@ function advanceAutoplay(lastWin: number): void {
 }
 
 /* ------------------------------------------------------------------ *
+ * The reality check
+ * ------------------------------------------------------------------ */
+
+/**
+ * Whether a reality check is standing between the player and the next stake,
+ * opening one if it has come due.
+ *
+ * Every path that can take money asks this first, which is what makes "no spin
+ * starts until it is answered" true by construction rather than by timing. The
+ * cabinet also polls it, so the check arrives on an idle machine too -- but it
+ * only ever opens at rest: interrupting a spin in flight or a feature would
+ * withhold the outcome of a stake already taken.
+ */
+function realityCheckHolds(): boolean {
+  const s = useSlots.getState();
+  if (s.realityCheck) return true;
+  const now = Date.now();
+  if (s.phase !== 'IDLE' || !realityCheckDue(s, now)) return false;
+
+  // If the run was over on this very spin anyway, the player hears that reason:
+  // a loss limit that was reached should never be reported as a clock.
+  endAutoplay((s.autoplay && runStop(s.autoplay, s.stats)) ?? 'REALITY_CHECK');
+  useSlots.setState({ realityCheck: takeRealityCheck(s, now) });
+  return true;
+}
+
+function answerRealityCheck(): void {
+  const s = useSlots.getState();
+  if (!s.realityCheck) return;
+  playSound('buttonPress');
+  useSlots.setState({ realityCheck: null, realityCheckFrom: sessionElapsedMs(s, Date.now()) });
+}
+
+/** Leave the machine. The attract screen is the caller's; this is everything else. */
+function goOnBreak(): void {
+  if (useSlots.getState().phase !== 'IDLE') return;
+  answerRealityCheck();
+  endAutoplay();
+  stopClock();
+  stopMusic();
+  // The next spin is a fresh sitting-down, and brings the music back itself.
+  audioStarted = false;
+  useSlots.setState({ notice: null });
+}
+
+function stopClock(): void {
+  useSlots.setState((prev) =>
+    prev.sessionPausedAt === null ? { sessionPausedAt: Date.now() } : {},
+  );
+}
+
+/** Carry on from where the clock stopped, by moving its start past the gap. */
+function startClock(): void {
+  useSlots.setState((prev) =>
+    prev.sessionPausedAt === null
+      ? {}
+      : { startedAt: prev.startedAt + (Date.now() - prev.sessionPausedAt), sessionPausedAt: null },
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Recovery
+ * ------------------------------------------------------------------ */
+
+/**
+ * Bring the machine to rest from anywhere, owing nothing.
+ *
+ * This is what an error boundary calls when a screen has thrown. The screen is
+ * gone but the money is not: a stake has been taken, the engine has already
+ * said what it came to, and in a link the orbs are sitting in state that is
+ * deliberately never saved -- so a player who reloads out of a crash would lose
+ * them. Everything in play is settled here, at what the engine says it is worth
+ * at this moment, before anybody is offered a reload button.
+ *
+ * It rolls nothing. Respins not yet taken and free spins not yet played are not
+ * simulated and not paid, and the report says how many spins that was. Each
+ * thing in play is taken off the machine *before* it is banked, so a second
+ * call, or an error halfway through this one, can never pay it twice.
+ */
+function recover(): RecoveryReport | null {
+  let s = useSlots.getState();
+  const busy = s.phase !== 'IDLE' || unsettled !== null || s.free || s.hold || s.gamble;
+  endAutoplay();
+  if (!busy) {
+    cancelSequence();
+    return s.recovery;
+  }
+
+  const report: RecoveryReport = { source: 'SPIN', amount: 0, unplayedSpins: 0 };
+
+  if (s.gamble) {
+    // A card already turned counts, whichever way it fell; after that the pot
+    // goes back where it came from.
+    current?.finish();
+    if (useSlots.getState().gamble) closeGamble();
+    s = useSlots.getState();
+    report.source = 'GAMBLE';
+    report.amount = s.win;
+  }
+
+  cancelSequence();
+  stopLoop('reelLoop');
+  stopLoop('anticipation');
+
+  const owed = unsettled;
+  unsettled = null;
+  let { free, hold } = s;
+  const grid = owed ? owed.result.grid.map((column) => [...column]) : s.grid;
+  useSlots.setState({ free: null, hold: null, gamble: null });
+
+  if (owed) {
+    const { result, mode, folded } = owed;
+    if (mode === 'FREE' && free && !folded) {
+      free = applyFreeSpin(free, result);
+      useSlots.setState((prev) => ({
+        stats: { ...prev.stats, freeSpins: prev.stats.freeSpins + 1 },
+      }));
+    }
+    bank(result.totalWin, mode === 'FREE' ? (free?.totalBet ?? 0) : s.totalBet, mode === 'FREE');
+    report.amount = result.totalWin;
+
+    // The board lit something that never got as far as opening. The orbs that
+    // lit a link are on the glass and are worth what they say.
+    if (mode === 'BASE' && result.trigger) {
+      const { trigger } = result;
+      const stake: Stake = { betPerLine: s.betPerLine, totalBet: s.totalBet };
+      countTrigger(trigger);
+      announcedJackpots = [];
+      if (trigger.feature === 'FREE_SPINS') free = startFreeSpins(trigger, stake, boughtPending);
+      else hold = startHold(rng, result.orbs, stake.totalBet, boughtPending);
+    }
+  }
+
+  if (free) {
+    // Every spin of it was banked as it was played. This is what they came to.
+    report.source = 'FREE_SPINS';
+    report.amount = free.won;
+    report.unplayedSpins = freeSpinsRemaining(free);
+  } else if (hold) {
+    const settlement = finishHold(hold);
+    for (const jackpot of unannounced(settlement.jackpots)) countJackpot(jackpot);
+    bank(settlement.total, hold.totalBet, false);
+    report.source = 'HOLD_AND_WIN';
+    report.amount = settlement.total;
+  } else if (s.featureCard?.kind === 'OUTRO') {
+    // The link had already paid and was only saying so.
+    report.source = s.featureCard.feature;
+    report.amount = s.featureCard.total ?? 0;
+  }
+
+  boughtPending = false;
+  announcedJackpots = [];
+  if (audioStarted) startMusic('base');
+
+  useSlots.setState({
+    phase: 'IDLE',
+    grid,
+    reels: new Array<'IDLE'>(REELS).fill('IDLE'),
+    orbs: [],
+    presentation: null,
+    highlight: null,
+    dimmed: [],
+    banner: null,
+    featureCard: null,
+    canGamble: false,
+    win: report.amount,
+    meter: report.amount,
+    notice: null,
+    recovery: report,
+  });
+  return report;
+}
+
+/* ------------------------------------------------------------------ *
  * Buying in
  * ------------------------------------------------------------------ */
 
@@ -1590,7 +1866,7 @@ function advanceAutoplay(lastWin: number): void {
  */
 function buy(option: BuyOption): void {
   const s = useSlots.getState();
-  if (s.phase !== 'IDLE') return;
+  if (s.phase !== 'IDLE' || realityCheckHolds()) return;
 
   const cost = buyCost(option, s.totalBet);
   if (s.bankroll < cost) {
@@ -1606,6 +1882,8 @@ function buy(option: BuyOption): void {
 
   useSlots.setState((prev) => ({
     bankroll: prev.bankroll - cost,
+    notice: null,
+    recovery: null,
     stats: {
       ...prev.stats,
       spins: prev.stats.spins + 1,
@@ -1723,15 +2001,21 @@ function restart(seed?: string): void {
   cancelSequence();
   stopMusic();
   stopLoop('reelLoop');
+  stopLoop('anticipation');
   boughtPending = false;
+  unsettled = null;
   historySeq = 0;
 
   sessionSeed = seed ?? randomSeed();
   rng = createRng(sessionSeed);
   audioStarted = false;
 
-  const prefs = useSlots.getState().prefs;
-  useSlots.setState(freshState(sessionSeed, prefs));
+  const { prefs, sessionPausedAt } = useSlots.getState();
+  const fresh = freshState(sessionSeed, prefs);
+  // Settings opens over the attract screen, where the clock is stopped. A new
+  // session dealt from there has not started being played either.
+  if (sessionPausedAt !== null) fresh.sessionPausedAt = fresh.startedAt;
+  useSlots.setState(fresh);
 }
 
 /* ------------------------------------------------------------------ *

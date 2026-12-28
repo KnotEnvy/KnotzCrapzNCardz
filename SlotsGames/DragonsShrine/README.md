@@ -79,9 +79,15 @@ respins** on average.
   taking on trust.
 - **Buy a feature** — 80× for free spins, 64× for the link, 255× for a
   five-pearl super buy. See below for why those are the numbers they are.
-- **Autoplay** up to 250 spins or unlimited, pausing on a feature and on a big
-  win. **Turbo** shortens every beat of a spin except the anticipation, because
+- **Autoplay** for 10, 25, 50 or 100 spins, with a loss limit, a single-win limit
+  and stop-on-feature, each of which ends the run rather than warning about it.
+  The marquee says which one did. **Turbo** shortens every beat of a spin except the anticipation, because
   a tease that is over before it registers is worse than no tease.
+- **Reality check** every 30 minutes by default (15, 60 or off in Settings): the
+  machine stops, shows time played, spins, wagered, won and net, and will not
+  take another stake until you choose to carry on or take a break.
+- **If a screen crashes**, whatever was in play is settled at what is on the
+  board before anything else happens. Locked orbs are paid, not lost.
 - Keyboard throughout: space to spin, arrows for the stake, `M` max bet, `T`
   turbo, `A` autoplay, `I` paytable, `S` sound, `Esc` to skip a celebration.
 
@@ -201,10 +207,10 @@ find three weeks later in a screenshot.
 ### Checks
 
 ```bash
-pnpm test          # 125 tests, about two seconds
+pnpm test          # 174 tests, about ten seconds
 pnpm run typecheck
 pnpm run lint
-pnpm run test:stats   # twenty million spins, about five minutes
+pnpm run test:stats   # twenty million spins, five to twenty-odd minutes
 ```
 
 The fast suite splits along a clean line: `engine.test.ts` asks whether the

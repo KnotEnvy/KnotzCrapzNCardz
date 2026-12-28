@@ -44,10 +44,12 @@ const FX_CSS = `
 @keyframes ds-emberfloat { 0% { transform: translateY(0) scale(1); opacity: 0; }
   15% { opacity: .9; } 100% { transform: translateY(-120px) scale(.4); opacity: 0; } }
 @keyframes ds-flicker { 0%,100% { opacity: 1; } 42% { opacity: .82; } 61% { opacity: .96; } 74% { opacity: .78; } }
+@keyframes ds-tension { 0%,100% { opacity: .35; } 50% { opacity: 1; } }
 @keyframes ds-ringpulse { 0% { transform: scale(.92); opacity: .8; } 100% { transform: scale(1.5); opacity: 0; } }
 .ds-sweep { background-size: 220% 100%; animation: ds-sweep 3.4s linear infinite; }
 .ds-breathe { animation: ds-breathe 2.6s ease-in-out infinite; }
 .ds-flicker { animation: ds-flicker 4.2s ease-in-out infinite; }
+.ds-tension { animation: ds-tension 1.1s ease-in-out infinite; }
 .ds-ringpulse { animation: ds-ringpulse 1.5s ease-out infinite; }
 `;
 
@@ -166,7 +168,7 @@ export function Toggle({
       >
         <span
           className={cn(
-            'absolute top-0.5 h-3.5 w-3.5 rounded-full bg-white shadow transition-transform',
+            'absolute top-0.5 left-0 h-3.5 w-3.5 rounded-full bg-white shadow transition-transform',
             checked ? 'translate-x-[18px]' : 'translate-x-0.5',
           )}
         />
@@ -459,6 +461,7 @@ export function Dialog({
   footer,
   width = 'max-w-2xl',
   reducedMotion = false,
+  dismissible = true,
   bodyClassName = 'max-h-[68dvh] overflow-y-auto overscroll-contain p-3 sm:p-4',
 }: {
   open: boolean;
@@ -468,6 +471,12 @@ export function Dialog({
   footer?: React.ReactNode;
   width?: string;
   reducedMotion?: boolean;
+  /**
+   * False for a dialog that has to be answered with one of its own buttons.
+   * Escape and the backdrop do nothing, and focus starts on the dialog itself
+   * rather than on a button, so a player mid-press cannot answer it unread.
+   */
+  dismissible?: boolean;
   bodyClassName?: string;
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
@@ -481,7 +490,7 @@ export function Dialog({
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        onClose();
+        if (dismissible) onClose();
         return;
       }
       if (e.key !== 'Tab' || !ref.current) return;
@@ -491,7 +500,8 @@ export function Dialog({
       if (focusable.length === 0) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
+      const at = document.activeElement;
+      if (e.shiftKey && (at === first || at === ref.current)) {
         e.preventDefault();
         last.focus();
       } else if (!e.shiftKey && document.activeElement === last) {
@@ -501,13 +511,17 @@ export function Dialog({
     };
 
     document.addEventListener('keydown', onKey, true);
-    ref.current?.querySelector<HTMLElement>('button, input, select, textarea')?.focus();
+    if (dismissible) {
+      ref.current?.querySelector<HTMLElement>('button, input, select, textarea')?.focus();
+    } else {
+      ref.current?.focus();
+    }
     const restore = restoreTo.current;
     return () => {
       document.removeEventListener('keydown', onKey, true);
       restore?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open, onClose, dismissible]);
 
   const motionProps = reducedMotion
     ? { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } }
@@ -529,24 +543,27 @@ export function Dialog({
         >
           <div
             className="absolute inset-0 bg-black/75 backdrop-blur-sm"
-            onClick={onClose}
+            onClick={dismissible ? onClose : undefined}
             aria-hidden
           />
           <motion.div
             ref={ref}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label={title}
-            className={cn('relative flex max-h-[92dvh] w-full flex-col', width)}
+            className={cn('relative flex max-h-[92dvh] w-full flex-col outline-none', width)}
             {...motionProps}
           >
             <Panel
               className="max-h-[92dvh]"
               title={title}
               action={
-                <Button size="xs" variant="ghost" onClick={onClose} aria-label="Close">
-                  ESC
-                </Button>
+                dismissible ? (
+                  <Button size="xs" variant="ghost" onClick={onClose} aria-label="Close">
+                    ESC
+                  </Button>
+                ) : undefined
               }
               bodyClassName={bodyClassName}
             >

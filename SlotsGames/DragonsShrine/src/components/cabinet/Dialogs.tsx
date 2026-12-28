@@ -13,8 +13,9 @@
  * priced from `BUY_COSTS` and says plainly that buying costs slightly more
  * than waiting.
  *
- * The fifth is the out-of-credit message, which is not a dialog anyone opened
- * and so is driven by `message` rather than by the UI store.
+ * Two more are not opened by anyone and so are driven by the game store rather
+ * than the UI one: the out-of-credit message, and the reality check -- which is
+ * also the only one that cannot be waved away.
  *
  * Dialog visibility lives in `uiState` rather than here because the buttons
  * that open these are on the control deck, which is a sibling. The dialogs
@@ -36,11 +37,12 @@ import {
   Toggle,
   cn,
 } from '@/components/ui/primitives';
-import { STARTING_BANKROLL } from '@/lib/engine/config';
+import { REALITY_CHECK_MINUTES, STARTING_BANKROLL } from '@/lib/engine/config';
 import { PAYLINES } from '@/lib/engine/lines';
 import {
   DRAGON_REEL_CHANCE,
   FREE_SPIN_AWARD,
+  GAME_INFO,
   GAMBLE_MAX_RATIO,
   GAMBLE_MAX_STEPS,
   HOLD_RESPINS,
@@ -65,8 +67,9 @@ import {
   type SymbolId,
   type WinTier,
 } from '@/lib/engine/types';
-import { clock, count, linePay, money, moneyShort, ratio } from '@/lib/format';
-import type { Preferences } from '@/lib/store/contract';
+import { clock, count, delta, linePay, money, moneyShort, ratio } from '@/lib/format';
+import type { Preferences, RealityCheck } from '@/lib/store/contract';
+import { checkMinutes, sessionElapsedMs } from '@/lib/store/responsible';
 import { useSlots } from '@/lib/store/useSlots';
 
 /** Paytable order is descending value, which is how a paytable is read. */
@@ -205,6 +208,28 @@ function PaytableDialog({ onClose, reduced }: { onClose: () => void; reduced: bo
         </span>
       }
     >
+      {/* Above the tabs rather than on one of them: what the machine returns is
+          true whichever page is open. */}
+      <dl className="mb-3 grid grid-cols-3 gap-1.5 text-center">
+        {(
+          [
+            ['Return (RTP)', `${(GAME_INFO.rtp * 100).toFixed(2)}%`],
+            ['Hit frequency', `${(GAME_INFO.hitFrequency * 100).toFixed(2)}%`],
+            ['Volatility', `High · ${GAME_INFO.volatility.toFixed(2)}`],
+          ] as const
+        ).map(([k, v]) => (
+          <div key={k} className="min-w-0 rounded border border-gold-800/30 bg-ink-950/60 px-1 py-1">
+            <dt className="truncate text-[8px] font-bold tracking-[0.12em] text-ink-400 uppercase">
+              {k}
+            </dt>
+            <dd className="numeric truncate text-[11px] font-bold text-gold-300">{v}</dd>
+          </div>
+        ))}
+        <p className="col-span-3 text-[10px] leading-snug text-ink-400">
+          Free-play simulation. Play money only: no deposits, no cash prizes.
+        </p>
+      </dl>
+
       <div className="mb-3 flex justify-center">
         <Segmented<PayPage>
           value={page}
@@ -385,7 +410,7 @@ function SettingsDialog({ onClose, reduced }: { onClose: () => void; reduced: bo
   const [draftSeed, setDraftSeed] = React.useState(seed);
 
   type BoolPref = {
-    [K in keyof Preferences]: Preferences[K] extends boolean ? K : never;
+    [K in keyof Preferences]-?: Preferences[K] extends boolean ? K : never;
   }[keyof Preferences];
 
   const toggles: Array<{ key: BoolPref; label: string; hint?: string }> = [
@@ -467,6 +492,24 @@ function SettingsDialog({ onClose, reduced }: { onClose: () => void; reduced: bo
         ))}
       </section>
 
+      <section className="mb-4">
+        <SectionTitle>Reality check</SectionTitle>
+        <p className="mb-2 text-[10px] leading-relaxed text-ink-400">
+          Pauses the machine after this much play to show how long you have been here and where you
+          stand.
+        </p>
+        <Segmented
+          ariaLabel="Reality check interval"
+          className="flex w-full [&>button]:flex-1"
+          value={String(checkMinutes(prefs.realityCheckMinutes))}
+          onChange={(v) => setPref('realityCheckMinutes', checkMinutes(Number(v)))}
+          options={REALITY_CHECK_MINUTES.map((m) => ({
+            value: String(m),
+            label: m === 0 ? 'Off' : `${m} min`,
+          }))}
+        />
+      </section>
+
       <section>
         <SectionTitle>Session</SectionTitle>
         <p className="mb-2 text-[10px] leading-relaxed text-ink-400">
@@ -525,6 +568,7 @@ function SessionDialog({ onClose, reduced }: { onClose: () => void; reduced: boo
   const history = useSlots((s) => s.history);
   const bankroll = useSlots((s) => s.bankroll);
   const startedAt = useSlots((s) => s.startedAt);
+  const sessionPausedAt = useSlots((s) => s.sessionPausedAt);
 
   /* The clock is the only thing on this panel that moves on its own. */
   const [now, setNow] = React.useState(() => Date.now());
@@ -559,7 +603,7 @@ function SessionDialog({ onClose, reduced }: { onClose: () => void; reduced: boo
         />
         <Plate
           label="Time played"
-          value={clock((now - startedAt) / 1000)}
+          value={clock(sessionElapsedMs({ startedAt, sessionPausedAt }, now) / 1000)}
           valueClassName="text-sm"
         />
       </div>
@@ -691,6 +735,63 @@ function MessageDialog({ message, reduced }: { message: string; reduced: boolean
 }
 
 /* ------------------------------------------------------------------ *
+ * Reality check
+ * ------------------------------------------------------------------ */
+
+/** How often a cabinet at rest asks whether the check has come due. */
+const POLL_MS = 1000;
+
+/**
+ * The accounting, and two ways on.
+ *
+ * Deliberately the plainest panel on the machine. Up and down are drawn in the
+ * same colour and the same size: a reality check that celebrates a good session
+ * is an advertisement, and one that scolds a bad one gets switched off.
+ */
+function RealityCheckDialog({ check, reduced }: { check: RealityCheck; reduced: boolean }) {
+  const carryOn = useSlots((s) => s.acknowledgeRealityCheck);
+  const takeBreak = useSlots((s) => s.takeBreak);
+  const leave = useCabinetUi((s) => s.leave);
+
+  return (
+    <Dialog
+      open
+      dismissible={false}
+      onClose={carryOn}
+      title="Reality check"
+      width="max-w-sm"
+      reducedMotion={reduced}
+      footer={
+        <>
+          <Button
+            variant="deck"
+            className="flex-1"
+            onClick={() => {
+              takeBreak();
+              leave();
+            }}
+          >
+            Take a Break
+          </Button>
+          <Button variant="deck" className="flex-1" onClick={carryOn}>
+            Continue Playing
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-2 text-[12px] leading-relaxed text-ink-200">
+        You have been playing for a while. This is where the session stands.
+      </p>
+      <Rule label="Time played">{clock(check.elapsedMs / 1000)}</Rule>
+      <Rule label="Spins played">{count(check.spins)}</Rule>
+      <Rule label="Total wagered">{money(check.wagered)}</Rule>
+      <Rule label="Total won">{money(check.won)}</Rule>
+      <Rule label="Net position">{delta(check.net)}</Rule>
+    </Dialog>
+  );
+}
+
+/* ------------------------------------------------------------------ *
  * The set
  * ------------------------------------------------------------------ */
 
@@ -699,6 +800,23 @@ export function Dialogs(): React.JSX.Element {
   const close = useCabinetUi((s) => s.close);
   const message = useSlots((s) => s.message);
   const reduced = useSlots((s) => s.prefs.reducedMotion);
+  const check = useSlots((s) => s.realityCheck);
+  const poll = useSlots((s) => s.pollRealityCheck);
+  const started = useCabinetUi((s) => s.started);
+
+  /* The store refuses to start a spin once a check is due, but nobody pressing
+     anything is also play. This is what brings the check to an idle machine. It
+     waits for whatever the player is already reading. */
+  const listening = started && dialog === null && message === null && check === null;
+  React.useEffect(() => {
+    if (!listening) return;
+    const t = window.setInterval(poll, POLL_MS);
+    return () => window.clearInterval(t);
+  }, [listening, poll]);
+
+  /* On its own, never stacked: two dialogs would be two focus traps. Anything
+     else that was open is still open behind it. */
+  if (check !== null) return <RealityCheckDialog check={check} reduced={reduced} />;
 
   return (
     <>

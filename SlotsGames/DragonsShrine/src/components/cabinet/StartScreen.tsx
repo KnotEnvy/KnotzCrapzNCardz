@@ -51,6 +51,16 @@ export function StartScreen(): React.JSX.Element | null {
   const bankroll = useSlots((s) => s.bankroll);
   const reduced = useSlots((s) => s.prefs.reducedMotion);
 
+  /* Time in front of this screen is not time played: the session clock stops
+     while it is up, both before the first PLAY and during a break. */
+  const pauseSession = useSlots((s) => s.pauseSession);
+  const resumeSession = useSlots((s) => s.resumeSession);
+  React.useEffect(() => {
+    if (started) return;
+    pauseSession();
+    return resumeSession;
+  }, [started, pauseSession, resumeSession]);
+
   const begin = React.useCallback(() => {
     // Order matters: the context has to be open before anything is asked to
     // play into it, and this press is the gesture allowed to open it.
@@ -85,7 +95,7 @@ export function StartScreen(): React.JSX.Element | null {
   const facts: Array<[string, string]> = [
     ['Return to player', pct(GAME_INFO.rtp)],
     ['Hit frequency', pct(GAME_INFO.hitFrequency)],
-    ['Volatility', `High · ${GAME_INFO.volatility.toFixed(1)}`],
+    ['Volatility', `High · ${GAME_INFO.volatility.toFixed(2)}`],
     ['Largest spin seen', `${GAME_INFO.maxWin.toLocaleString('en-US')}x`],
   ];
 
@@ -210,9 +220,12 @@ export function StartScreen(): React.JSX.Element | null {
           ))}
         </dl>
 
-        <p className="max-w-lg text-center text-[9px] leading-relaxed text-ink-500 tight:hidden">
-          Measured over twenty million simulated spins, not estimated. Play money only &mdash; this
-          machine takes no deposits and pays out no cash. You start with {money(bankroll)}.
+        <p className="max-w-lg text-center text-[9px] leading-relaxed text-ink-400">
+          <span className="tight:hidden">
+            Measured over twenty million simulated spins, not estimated.{' '}
+          </span>
+          Free-play simulation. Play money only &mdash; this machine takes no deposits and pays out
+          no cash. You start with {money(bankroll)}.
         </p>
       </motion.div>
     </div>

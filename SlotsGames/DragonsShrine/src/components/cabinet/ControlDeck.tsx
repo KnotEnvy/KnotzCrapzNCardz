@@ -36,10 +36,28 @@ import {
   SoundOnIcon,
 } from './icons';
 import { useCabinetUi } from './uiState';
-import { Badge, Button, IconButton, PlateLabel, cn } from '@/components/ui/primitives';
+import {
+  Badge,
+  Button,
+  IconButton,
+  PlateLabel,
+  Segmented,
+  Toggle,
+  cn,
+} from '@/components/ui/primitives';
 import { playSound } from '@/lib/audio';
-import { AUTOPLAY_COUNTS, BET_LADDER, KEYS, LINES, totalBetAt } from '@/lib/engine/config';
-import { count, money } from '@/lib/format';
+import {
+  AUTOPLAY_COUNTS,
+  AUTOPLAY_LOSS_LIMITS,
+  AUTOPLAY_WIN_LIMITS,
+  BET_LADDER,
+  KEYS,
+  LINES,
+  totalBetAt,
+} from '@/lib/engine/config';
+import { count, money, moneyShort } from '@/lib/format';
+import type { AutoplayLimits } from '@/lib/store/contract';
+import { DEFAULT_LIMITS } from '@/lib/store/responsible';
 import { useSlots } from '@/lib/store/useSlots';
 
 /* ------------------------------------------------------------------ *
@@ -93,7 +111,7 @@ function SpinButton({
       </span>
       {autoLeft !== null ? (
         <span className="numeric absolute bottom-[14%] text-[9px] leading-none font-bold opacity-80">
-          {Number.isFinite(autoLeft) ? count(autoLeft) : '∞'}
+          {count(autoLeft)}
         </span>
       ) : null}
     </button>
@@ -104,14 +122,60 @@ function SpinButton({
  * Autoplay
  * ------------------------------------------------------------------ */
 
-/** A popover rather than a dialog: it is a choice, not a document. */
+/** One stop condition: a row of multiples, and what the chosen one is in cash. */
+function LimitRow({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: ReadonlyArray<number | null>;
+  value: number | null;
+  onChange: (v: number | null) => void;
+}) {
+  const totalBet = useSlots((s) => s.totalBet);
+  return (
+    <div className="px-1 pb-1.5">
+      <div className="mb-1 flex items-baseline justify-between gap-2">
+        <span className="text-[10px] font-semibold text-ink-200">{label}</span>
+        <span className="numeric text-[10px] text-gold-300">
+          {value === null ? 'no limit' : moneyShort(value * totalBet)}
+        </span>
+      </div>
+      <Segmented
+        ariaLabel={label}
+        className="flex w-full [&>button]:flex-1 [&>button]:px-1"
+        value={String(value)}
+        onChange={(v) => onChange(options.find((o) => String(o) === v) ?? null)}
+        options={options.map((o) => ({
+          value: String(o),
+          label: o === null ? 'Off' : `${o}x`,
+          title: o === null ? undefined : money(o * totalBet),
+        }))}
+      />
+    </div>
+  );
+}
+
+/**
+ * A popover rather than a dialog: it is a choice, not a document.
+ *
+ * The conditions come first and the counts last, because the counts are what
+ * starts the run -- by the time a player reaches one, everything that will stop
+ * it has been in front of them.
+ */
 function AutoplayMenu({
   open,
   onClose,
+  limits,
+  onLimits,
   onPick,
 }: {
   open: boolean;
   onClose: () => void;
+  limits: AutoplayLimits;
+  onLimits: (next: AutoplayLimits) => void;
   onPick: (n: number) => void;
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
@@ -146,28 +210,49 @@ function AutoplayMenu({
           exit={{ opacity: 0, y: 4, scale: 0.98 }}
           transition={{ duration: 0.12 }}
           role="group"
-          aria-label="Autoplay spins"
-          className="absolute right-0 bottom-full z-40 mb-2 w-40 rounded-lg border border-gold-800/50 bg-ink-900/98 p-1.5 shadow-[0_24px_50px_-20px_rgba(0,0,0,0.95)] backdrop-blur"
+          aria-label="Autoplay"
+          className="absolute right-0 bottom-full z-40 mb-2 w-60 rounded-lg border border-gold-800/50 bg-ink-900/98 p-1.5 shadow-[0_24px_50px_-20px_rgba(0,0,0,0.95)] backdrop-blur"
         >
-          <PlateLabel className="px-1.5 pt-0.5 pb-1.5">Autoplay</PlateLabel>
-          <div className="grid grid-cols-3 gap-1">
+          <PlateLabel className="px-1 pt-0.5 pb-2">Autoplay stops at</PlateLabel>
+          <LimitRow
+            label="Loss limit"
+            options={AUTOPLAY_LOSS_LIMITS}
+            value={limits.lossMultiple}
+            onChange={(lossMultiple) => onLimits({ ...limits, lossMultiple })}
+          />
+          <LimitRow
+            label="Single win"
+            options={AUTOPLAY_WIN_LIMITS}
+            value={limits.singleWinMultiple}
+            onChange={(singleWinMultiple) => onLimits({ ...limits, singleWinMultiple })}
+          />
+          <div className="border-b border-white/[0.07] px-1 pb-0.5">
+            <Toggle
+              label="Stop on feature"
+              hint="Free spins or the Shrine Link"
+              checked={limits.stopOnFeature}
+              onChange={(stopOnFeature) => onLimits({ ...limits, stopOnFeature })}
+            />
+          </div>
+          <PlateLabel className="px-1 pt-2 pb-1.5">Start &mdash; spins</PlateLabel>
+          <div className="grid grid-cols-4 gap-1">
             {AUTOPLAY_COUNTS.map((n) => (
               <button
-                key={String(n)}
+                key={n}
                 type="button"
                 onClick={() => {
                   onPick(n);
                   onClose();
                 }}
-                aria-label={Number.isFinite(n) ? `${n} spins` : 'Unlimited spins'}
+                aria-label={`Start ${n} spins`}
                 className="numeric rounded border border-white/10 bg-ink-800 py-1.5 text-[11px] font-bold text-ink-100 transition-colors hover:border-gold-600/60 hover:bg-ink-700 hover:text-gold-300"
               >
-                {Number.isFinite(n) ? n : '∞'}
+                {n}
               </button>
             ))}
           </div>
           <p className="mt-1.5 px-1 text-[9px] leading-snug text-ink-500">
-            Autoplay stops on its own for a feature, and the spin button stops it at any time.
+            The spin button stops it at any time.
           </p>
         </motion.div>
       ) : null}
@@ -291,12 +376,19 @@ export function ControlDeck(): React.JSX.Element {
   const betDown = useSlots((s) => s.betDown);
   const skip = useSlots((s) => s.skip);
   const setPref = useSlots((s) => s.setPref);
+  /* The two dialogs the store raises for itself. They own the keyboard exactly
+     as the ones the player opened do. */
+  const interrupted = useSlots((s) => s.realityCheck !== null || s.message !== null);
 
   const dialog = useCabinetUi((s) => s.dialog);
   const started = useCabinetUi((s) => s.started);
   const openDialog = useCabinetUi((s) => s.open);
 
   const [autoOpen, setAutoOpen] = React.useState(false);
+  const closeAuto = React.useCallback(() => setAutoOpen(false), []);
+  /* Kept for the visit, so a player who set a loss limit once finds it still
+     set. Not saved: a limit is a decision about tonight. */
+  const [limits, setLimits] = React.useState<AutoplayLimits>(DEFAULT_LIMITS);
 
   /* The stake is frozen mid-spin and for the whole of a feature: a machine
      that let the bet move between free spins would be paying the trail at one
@@ -344,7 +436,7 @@ export function ControlDeck(): React.JSX.Element {
    */
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!started || dialog !== null) return;
+      if (!started || dialog !== null || interrupted) return;
       const el = e.target as HTMLElement | null;
       if (
         el &&
@@ -362,6 +454,9 @@ export function ControlDeck(): React.JSX.Element {
         setAutoOpen(false);
         return;
       }
+      // Space and Enter belong to whatever is focused in the open menu. Without
+      // this, choosing a loss limit from the keyboard would spin the reels.
+      if (autoOpen && has(KEYS.spin)) return;
 
       if (has(KEYS.spin)) {
         e.preventDefault();
@@ -394,6 +489,7 @@ export function ControlDeck(): React.JSX.Element {
   }, [
     dialog,
     started,
+    interrupted,
     autoOpen,
     betLocked,
     press,
@@ -429,7 +525,7 @@ export function ControlDeck(): React.JSX.Element {
           </IconButton>
           {autoplay !== null ? (
             <Badge className="ml-1 bg-jade-700/50 text-jade-300">
-              auto {Number.isFinite(autoplay.left) ? count(autoplay.left) : '∞'}
+              auto {count(autoplay.left)}
             </Badge>
           ) : null}
         </div>
@@ -529,8 +625,10 @@ export function ControlDeck(): React.JSX.Element {
 
           <AutoplayMenu
             open={autoOpen}
-            onClose={() => setAutoOpen(false)}
-            onPick={(n) => startAutoplay(n)}
+            onClose={closeAuto}
+            limits={limits}
+            onLimits={setLimits}
+            onPick={(n) => startAutoplay(n, limits)}
           />
         </div>
       </div>

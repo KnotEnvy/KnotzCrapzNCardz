@@ -23,6 +23,7 @@ import { LINES } from '@/lib/engine/config';
 import type { WinTier } from '@/lib/engine/types';
 import { money, ratio } from '@/lib/format';
 import { useSlots } from '@/lib/store/useSlots';
+import { winBreakdown } from './winBreakdown';
 
 /** How loudly each tier is drawn on the history strip. */
 const TIER_TONE: Record<WinTier, { bar: string; text: string }> = {
@@ -94,6 +95,13 @@ export function Meters(): React.JSX.Element {
   const meter = useSlots((s) => s.meter);
   const free = useSlots((s) => s.free);
   const reduced = useSlots((s) => s.prefs.reducedMotion);
+  /* Only while the figure in the window is that spin's own: a feature total or
+     a gambled pot is not explained by the lines of the spin before it. */
+  const made = useSlots((s) =>
+    !s.free && !s.hold && s.result && s.win > 0 && s.win === s.result.totalWin
+      ? winBreakdown(s.result)
+      : null,
+  );
 
   const winning = meter > 0;
 
@@ -135,7 +143,23 @@ export function Meters(): React.JSX.Element {
             'h-full',
             winning && 'border-gold-500/70 shadow-[0_0_30px_-10px_var(--color-gold-500)]',
           )}
-          label={free ? 'Win — free spins' : 'Win'}
+          /* What made the win shares the label's own line, so it costs no
+             height in either layout -- the rail has none to give. The negative
+             margin gives its descenders room without growing the row. */
+          label={
+            made ? (
+              <span className="flex items-center justify-between gap-2">
+                <span className="shrink-0">Win</span>
+                <span className="-my-1 min-w-0 truncate py-1 text-[9px] font-semibold tracking-normal text-gold-400 normal-case">
+                  {made}
+                </span>
+              </span>
+            ) : free ? (
+              'Win — free spins'
+            ) : (
+              'Win'
+            )
+          }
           value={money(meter)}
           live="polite"
           tone="gold"
