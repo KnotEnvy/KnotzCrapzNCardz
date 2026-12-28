@@ -32,6 +32,7 @@
 import { useEffect } from 'react';
 import { Backdrop } from '@/components/fx/Backdrop';
 import { FxLayer } from '@/components/fx/FxLayer';
+import { CabinetErrorBoundary } from '@/components/cabinet/CabinetErrorBoundary';
 import { ControlDeck } from '@/components/cabinet/ControlDeck';
 import { Dialogs } from '@/components/cabinet/Dialogs';
 import { JackpotLadder } from '@/components/cabinet/JackpotLadder';
@@ -80,7 +81,9 @@ export default function Page() {
             {/* min-h-0 is what lets the reel window shrink inside a flex column
                 instead of forcing the controls off the bottom of a short
                 screen. */}
-            <ReelWindow className="min-h-0 w-full flex-1" />
+            <CabinetErrorBoundary className="min-h-0 w-full flex-1">
+              <ReelWindow className="min-h-0 w-full flex-1" />
+            </CabinetErrorBoundary>
           </div>
 
           {/* Meters and deck: beneath the board when there is height for them,
@@ -92,7 +95,9 @@ export default function Page() {
         </div>
       </div>
 
-      <FeatureOverlay />
+      <CabinetErrorBoundary>
+        <FeatureOverlay />
+      </CabinetErrorBoundary>
       <FxLayer />
       <Dialogs />
       {/* Last in the tree so it wins the tie against the particle canvas, but

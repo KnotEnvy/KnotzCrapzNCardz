@@ -32,7 +32,8 @@
 import * as React from 'react';
 import { useSlots } from '@/lib/store/useSlots';
 import { STRIPS } from '@/lib/engine/strips';
-import { REELS, ROWS, type SymbolId } from '@/lib/engine/types';
+import { HOLD_TRIGGER_ORBS, SCATTER_TEASE_AT, SCATTER_TRIGGER } from '@/lib/engine/paytable';
+import { REELS, ROWS, type Cell, type SymbolId } from '@/lib/engine/types';
 import { TIMING, TURBO_SCALE } from '@/lib/engine/config';
 import { money } from '@/lib/format';
 import { ALL_SYMBOLS, SYMBOL_META } from '@/components/symbols/palette';
@@ -40,7 +41,15 @@ import { SymbolBody } from '@/components/symbols/art';
 import { DragonReelArt } from '@/components/symbols/DragonReel';
 import type { SymbolState } from '@/components/symbols/Symbol';
 import { Frame } from './Frame';
-import { OrbLayer, PaylineOverlay, gridHeight, gridWidth, type Geometry } from './Overlays';
+import {
+  OrbLayer,
+  PaylineOverlay,
+  TeaseLayer,
+  gridHeight,
+  gridWidth,
+  type Geometry,
+  type Tease,
+} from './Overlays';
 import { Reel } from './Reel';
 import { BLUR_LEVELS, ReelController, ReelDriver, type ReelTempo } from './motion';
 import './reels.css';
@@ -241,6 +250,23 @@ export function ReelWindow({ className }: { className?: string }): React.JSX.Ele
 
   const bands = STRIPS[stripSet];
   const teasing = reels.some((s) => s === 'TEASE');
+
+  /** What the teasing reel is waiting for: pearls if two are down, otherwise orbs. */
+  const tease = React.useMemo<Tease | null>(() => {
+    if (!teasing || !result) return null;
+    const pearls: Cell[] = [];
+    const orbCells: Cell[] = [];
+    reels.forEach((status, reel) => {
+      if (status !== 'LANDED') return;
+      result.grid[reel].forEach((symbol, row) => {
+        if (symbol === 'SCATTER') pearls.push({ reel, row });
+        else if (symbol === 'ORB') orbCells.push({ reel, row });
+      });
+    });
+    return pearls.length >= SCATTER_TEASE_AT
+      ? { kind: 'PEARL', cells: pearls, near: pearls.length >= SCATTER_TRIGGER - 1 }
+      : { kind: 'ORB', cells: orbCells, near: orbCells.length >= HOLD_TRIGGER_ORBS - 1 };
+  }, [teasing, reels, result]);
   const settleMs = Math.round(TIMING.reelSettle * (turbo ? TURBO_SCALE : 1));
 
   const geometry = React.useMemo<Geometry>(
@@ -372,6 +398,20 @@ export function ReelWindow({ className }: { className?: string }): React.JSX.Ele
                 <DragonReelArt />
               </div>
             ))}
+            {tease ? (
+              <TeaseLayer
+                geometry={geometry}
+                reels={reels.flatMap((s, i) => (s === 'TEASE' ? [i] : []))}
+                /* The rings wait for the reel to stop, for the same reason the
+                   dragon does: a mark on a band still gliding marks nothing. */
+                tease={{
+                  ...tease,
+                  cells: tease.cells.filter(
+                    (c) => reducedMotion || (settledMask & (1 << c.reel)) !== 0,
+                  ),
+                }}
+              />
+            ) : null}
             <OrbLayer geometry={geometry} orbs={orbs} />
             <PaylineOverlay geometry={geometry} highlight={highlight} showLines={showLines} />
           </div>

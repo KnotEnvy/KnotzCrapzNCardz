@@ -2,40 +2,28 @@
   "project": "Dragon's Shrine",
   "path": "SlotsGames/DragonsShrine",
   "oneLine": "A five-reel video slot with fifty lines, free spins with a multiplier trail, a hold-and-win link with four jackpots and a fair gamble -- every feature won at the reels, never bought -- drawn entirely in SVG and canvas, sounded entirely by synthesis, and returning a measured 96.56%.",
-  "handoffDate": "2026-09-05",
-  "status": "Feature complete, measured, and play-tested. 125 fast tests, typecheck, lint at zero warnings, a twenty-million-spin simulation returning 96.556% inside its target band, and a browser pass at four viewports with no console errors -- both features driven through their natural triggers, the gamble played through win, loss and collect, and reduced motion watched in both polarities. The mix is measured rather than argued about. What is left is a short, known list: see whatIsLeft, which is ordered.",
+  "handoffDate": "2026-12-28",
+  "status": "Feature complete, measured, and carrying a responsible-play layer and crash recovery. 174 fast tests, typecheck, lint at zero warnings, a twenty-million-spin simulation returning 96.556% inside its target band, and a browser pass at four viewports with no unexpected console errors. What is left is a short, known list: see whatIsLeft, which is ordered. The 2026-12-28 upgrade has not been play-tested by the owner yet.",
   "whatIsLeft": [
     {
-      "item": "A responsible-gaming layer.",
-      "priority": 1,
-      "status": "next up, assigned",
-      "detail": "The largest remaining gap, and the only one that would block a real release. AUTOPLAY_COUNTS still offers Infinity with no loss limit, no single-win limit and no session reminder; autoplay stop conditions are a hard requirement in every regulated market. The shape that fits this cabinet: a loss limit and a single-win limit chosen when autoplay starts, both stopping the run rather than warning about it, plus a periodic reality check on elapsed time and net position. The autoplay menu already exists as a popover and is the natural home. Note the RTP disclosure that used to sit with this item is done -- it is on the attract screen."
-    },
-    {
-      "item": "An error boundary.",
-      "priority": 2,
-      "status": "next up, assigned",
-      "detail": "src/app has no error.tsx and no global-error.tsx, and there is no React boundary anywhere. A throw during a hold-and-win render is a white screen, and because feature state is deliberately never persisted the player loses an in-flight link with no way back to it. The boundary needs to do more than apologise: it should offer to end the feature and settle at what is on the board, because the alternative is a player who watched nine orbs lock and got nothing. Small job, removes the worst failure mode in the app."
-    },
-    {
       "item": "Listen to the audio.",
-      "priority": 3,
+      "priority": 1,
       "status": "needs a person, not a tool",
-      "detail": "It is now genuinely measured -- every cue rendered five times through a real Web Audio implementation, both loudness ladders monotonic, the limiter's behaviour on the pile-ups understood, and one real ordering bug found and fixed by measurement alone. But measurement is not listening, and what it cannot tell you is exactly what matters next: whether the GRAND is harsh where it is clamped, whether the reel loop grates across a long session, whether the fanfares wear out by the fifth time. Ten minutes on headphones."
+      "detail": "It is now genuinely measured -- every cue rendered five times through a real Web Audio implementation, both loudness ladders monotonic, the limiter's behaviour on the pile-ups understood, and one real ordering bug found and fixed by measurement alone. But measurement is not listening, and what it cannot tell you is exactly what matters next: whether the GRAND is harsh where it is clamped, whether the reel loop grates across a long session, whether the fanfares wear out by the fifth time. Ten minutes on headphones. Two things to listen for since 2026-12-28: whether the reel stops walking left to right across the field are pleasant on headphones or distracting, and whether the anticipation, which now ends when its reel lands, ends too abruptly."
     },
     {
       "item": "Profile the FX layer on a real phone.",
-      "priority": 4,
+      "priority": 2,
       "detail": "A large canvas particle system that has only ever run on desktop. Reduced motion cuts it to 20% of particles so the accessible path is likely fine; the default path on a mid-range Android during a twenty-orb link is unmeasured."
     },
     {
       "item": "A service worker.",
-      "priority": 5,
+      "priority": 3,
       "detail": "The app installs as a PWA but still needs the network to load. Everything it serves is static and versioned, so this is a precache manifest rather than a caching strategy."
     },
     {
       "item": "Progressive jackpots.",
-      "priority": 6,
+      "priority": 4,
       "status": "deliberately not done",
       "detail": "The four jackpots are fixed multiples of the stake. A jackpot that genuinely grows across sessions and players needs a server, and inventing one client-side would be a lie told in the most sensitive place on the machine. Listed so nobody mistakes it for an oversight."
     }
@@ -87,6 +75,18 @@
     {
       "decision": "Turbo scales every timing except the anticipation beats.",
       "why": "A tease that is over before it registers is worse than no tease at all."
+    },
+    {
+      "decision": "Autoplay limits stop the run; they never warn. The rules live in src/lib/store/responsible.ts, as pure functions.",
+      "why": "A warning during autoplay is addressed to somebody who is not looking. The loss limit is the run's own net, in cents, tested each time a paid spin has fully settled -- so the last spin can carry a run past it by less than one stake, and no further stake is ever taken. What a feature paid counts as the win of the spin that lit it. Every preset is finite and the store caps a run at AUTOPLAY_MAX whoever is asking. Called with no limits, startAutoplay stops on a 15x win and on any feature, which is what it always did."
+    },
+    {
+      "decision": "A reality check is a gate, not a notification.",
+      "why": "Every path that can take a stake -- spin, autoplay, buy, gamble -- asks realityCheckHolds() first, so 'no spin starts until it is answered' is true by construction rather than by timing. It only opens at rest: interrupting a spin in flight would withhold the outcome of a stake already taken. It ends an autoplay run rather than resuming it. The clock stops on the attract screen, and the figures subtract sessionBase, because stats are saved between visits and the clock is not."
+    },
+    {
+      "decision": "A crash settles first and explains second.",
+      "why": "CabinetErrorBoundary calls recoverFromError() in the same commit that puts its panel up, not when a button is pressed. The store's timelines do not know a screen has gone, so autoplay would carry on staking behind the panel; and feature state is never saved, so a player who reached for reload would lose the board. Recovery rolls nothing: respins not taken and free spins not played are not simulated and not paid, and the panel says how many spins that was."
     }
   ],
   "measured": {
@@ -136,14 +136,19 @@
     "The store never asks what a board is worth. It debits, calls the engine, and pays exactly what came back -- it does not import evaluateGrid at all. A second opinion about a board's value is the bug you never find. The store tests assert `bankroll === STARTING_BANKROLL - wagered + won` after every settled spin, which catches that whole class in one line.",
     "There are two layouts. The `tight` variant (short and wide -- a landscape phone) puts the deck in a ~265px rail beside the board while the viewport is 812px wide, so `sm:` utilities are actively wrong inside that rail. The variant is declared after the Tailwind import so its utilities sort last and win. Any deck or meter change has to be checked in both.",
     "Never measure a loop or a music bed inside an offline audio render. Their schedulers are setInterval, which keeps wall time and knows nothing about render time, and one of them will cheerfully report the limiter's ceiling for an ordinary spin that actually peaks at 0.358. Measure them alone. See tools/measure-audio.md.",
-    "One audio render is not a measurement. The noise buffer is regenerated per context and noiseTrim can multiply a narrowband voice by twelve, so a single render of dragonReel lands anywhere between 0.32 and 0.79. Take the median of five."
+    "One audio render is not a measurement. The noise buffer is regenerated per context and noiseTrim can multiply a narrowband voice by twelve, so a single render of dragonReel lands anywhere between 0.32 and 0.79. Take the median of five.",
+    "`result` stays on the glass long after its money has been banked, so it cannot tell you whether a spin is still owed. The module-level `unsettled` in useSlots.ts can: set when the engine answers, cleared when settleSpin banks. Any new path that banks a spin must clear it, or a crash afterwards would pay the spin twice.",
+    "The `anticipation` sound is a loop and does not end itself. Until 2026-12-28 nothing stopped it, so the first tease of a session droned under everything until the tab closed. landReel stops it on the reel that resolves the tease.",
+    "`message` opens a dialog that offers to add funds. Anything said about a limit goes in `notice`, which is one quiet line on the marquee.",
+    "The engine teases on two pearls or FOUR orbs (ORB_TEASE_AT), not five. The rim burns at full only when one more would do it -- two pearls, or five orbs -- and cooler at four."
   ],
   "ifYouChangeOneThing": {
     "theStrips": "Re-run pnpm run test:stats. The strips are the whole feel of the machine and every number in paytable.ts is tuned against them. Then re-measure the buy prices -- do not scale them by eye.",
     "theDrawOrder": "Expect engine.test.ts's draw-order pin to fail, and know that every seeded expectation in both suites has moved at the same time.",
     "theContracts": "src/lib/engine/types.ts and src/lib/store/contract.ts are published: add to them, never rename or remove. Everything else compiles against them.",
     "theLayout": "There are two layouts, not one. `tight` in globals.css (short and wide) puts the deck in a rail beside the board; everything else stacks. The rail is ~265px wide while the viewport is 812px, so `sm:` utilities are actively wrong inside it -- that is why the tight variant is declared after the Tailwind import, so its utilities sort last and win. Check both.",
-    "aFanfare": "Re-run the harness in tools/measure-audio.md and check the one invariant at the bottom of it: jackpotGrand must be louder than winLegendary. It was not, for the whole of the previous handoff, and nothing but a measurement would have caught it."
+    "aFanfare": "Re-run the harness in tools/measure-audio.md and check the one invariant at the bottom of it: jackpotGrand must be louder than winLegendary. It was not, for the whole of the previous handoff, and nothing but a measurement would have caught it.",
+    "thePanning": "A StereoPannerNode is equal-power and takes 3 dB off a centred voice. placed() in audio.ts puts the louder channel back at unity, so a centred voice is the unpanned one and no panned voice can peak above its table entry. Change that gain and every level in the header is wrong."
   },
   "toolchain": {
     "packageManager": "pnpm 10.13.1, pinned by the `packageManager` field in package.json. Run `corepack enable` once and the right version fetches itself. Both games in the repo were converted together on 2026-09-05; package-lock.json is gone from both and pnpm-lock.yaml is the only lockfile.",
@@ -159,10 +164,10 @@
   "verifiedBy": {
     "typecheck": "clean",
     "lint": "clean, zero warnings",
-    "fastTests": "125 passing in about two seconds (71 engine, 54 store)",
-    "simulation": "8/8 passing over 20,000,000 seeded spins, re-run 2026-08-31 at 96.556% +/-0.595%.",
+    "fastTests": "174 passing in about ten seconds (71 engine, 54 store, 33 responsible play and recovery, 4 casino mode, 11 sound and labels, 1 hydration)",
+    "simulation": "8/8 passing over 20,000,000 seeded spins, re-run 2026-12-28 at 96.556% +/-0.595%. Nothing in the maths changed.",
     "build": "production static export, 0.9 MB of JS, 0.3 MB gzipped",
-    "browser": "Chromium at 1440x900, 768x1024 (tablet), 375x812 (portrait phone) and 812x375 (landscape phone). Zero console errors throughout, and no page scroll in either axis at any of the four. Base game: loads, spins, paytable correct. Free spins: triggered NATURALLY from a probed seed (not bought) -- ten spins, counter counts down, multiplier trail steps, feature total accumulates to $14.60 and the bankroll agrees. Hold and win: triggered naturally -- nine orbs lock, respins reset, board settles at $21.00 and the bankroll agrees. Gamble: offered on a 4x win, played a losing call, a winning call (black doubled $4 to $8) and a collect, bankroll correct after each. Takeover: a 50.4x MEGA counted up to $50.40 and matched the engine to the cent. Reduced motion: watched in both polarities -- the takeover still says everything it said, faster and calmer.",
-    "audio": "Every cue rendered through Chromium's OfflineAudioContext at 44.1 kHz, five renders each, median reported; peak and the RMS of the loudest 300 ms window. Both ladders climb and neither crosses the other, the GRAND leads a LEGENDARY by 0.62 dB, nothing is inaudible (quietest is meterCount at -40.7) and the pile-ups behave: an ordinary spin peaks at 0.358 and only the jackpot cases reach the limiter. The harness and its three traps are in tools/measure-audio.md -- the sharpest being that loops must never be measured inside an offline render, because their setInterval schedulers keep wall time and will report the limiter's ceiling for an ordinary spin."
+    "browser": "Chromium at 1440x900, 768x1024 (tablet), 375x812 (portrait phone) and 812x375 (landscape phone). Zero console errors throughout, and no page scroll in either axis at any of the four. Base game: loads, spins, paytable correct. Free spins: triggered NATURALLY from a probed seed (not bought) -- ten spins, counter counts down, multiplier trail steps, feature total accumulates to $14.60 and the bankroll agrees. Hold and win: triggered naturally -- nine orbs lock, respins reset, board settles at $21.00 and the bankroll agrees. Gamble: offered on a 4x win, played a losing call, a winning call (black doubled $4 to $8) and a collect, bankroll correct after each. Takeover: a 50.4x MEGA counted up to $50.40 and matched the engine to the cent. Reduced motion: watched in both polarities -- the takeover still says everything it said, faster and calmer. Re-run 2026-12-28 against the static export at the same four sizes, thirteen screens each: no scroll and nothing off the glass, including the autoplay menu, the longest possible win breakdown and the reality check. The reel window was made to throw in the middle of a sixteen-orb link at every size: $80.00 was banked once and the reels came back. That pass also found the link board had been taller than a landscape phone all along, with the respin counter off the bottom; it is now sized from the height it has. A reduced-motion load used to throw React #418 on every visit, because the store read the OS setting into the state React hydrates against; it no longer does, hydration.test.ts pins it, and a load with the setting on is silent. Not measured: frame rate on a real GPU or a real phone.",
+    "audio": "Every cue rendered through Chromium's OfflineAudioContext at 44.1 kHz, five renders each, median reported; peak and the RMS of the loudest 300 ms window. Both ladders climb and neither crosses the other, the GRAND leads a LEGENDARY by 0.62 dB, nothing is inaudible (quietest is meterCount at -40.7) and the pile-ups behave: an ordinary spin peaks at 0.358 and only the jackpot cases reach the limiter. The harness and its three traps are in tools/measure-audio.md -- the sharpest being that loops must never be measured inside an offline render, because their setInterval schedulers keep wall time and will report the limiter's ceiling for an ordinary spin. Re-measured 2026-12-28 after panning: reelStop, orbLand and scatterLand peak the same at every pan as unpanned, to within render noise; an ordinary spin peaks at 0.41 panned and 0.41 unpanned; GRAND -11.4 against LEGENDARY -12.0."
   }
 }

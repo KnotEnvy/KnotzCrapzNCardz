@@ -61,6 +61,8 @@ interface UiState {
    */
   started: boolean;
   start: () => void;
+  /** Back to the attract screen, for a player taking a break. */
+  leave: () => void;
 }
 
 export const useCabinetUi = create<UiState>((set) => ({
@@ -71,4 +73,5 @@ export const useCabinetUi = create<UiState>((set) => ({
 
   started: false,
   start: () => set({ started: true, dialog: null }),
+  leave: () => set({ started: false, dialog: null }),
 }));

@@ -209,6 +209,59 @@ export const PaylineOverlay = React.memo(function PaylineOverlay({
 });
 
 /* ------------------------------------------------------------------ *
+ * The tease
+ * ------------------------------------------------------------------ */
+
+/** What a teasing reel is waiting for, and what is already down. */
+export interface Tease {
+  kind: 'PEARL' | 'ORB';
+  cells: Cell[];
+  /** True when one more would light the feature. */
+  near: boolean;
+}
+
+/**
+ * The light around a reel that might finish something.
+ *
+ * The reel's own glow is painted inside it, and a reel clips. This is the half
+ * that spills: a gilt rim standing on the joinery with heat behind it, and a
+ * ring on each symbol that has already landed, so the player can see at a
+ * glance both what is being waited on and what it would join. Drawn only for
+ * reels the engine flagged, which it only does while the feature can still
+ * actually land.
+ */
+export function TeaseLayer({
+  geometry,
+  reels,
+  tease,
+}: {
+  geometry: Geometry;
+  /** The reels teasing now. */
+  reels: readonly number[];
+  tease: Tease;
+}): React.JSX.Element {
+  const { cell, gap } = geometry;
+  return (
+    <div className="ds-tease" data-kind={tease.kind} data-near={tease.near ? '1' : '0'} aria-hidden="true">
+      {reels.map((reel) => (
+        <div
+          key={reel}
+          className="ds-tease-rim"
+          style={{ left: reel * (cell + gap), top: 0, width: cell, height: gridHeight(geometry) }}
+        />
+      ))}
+      {tease.cells.map((c) => (
+        <div
+          key={`${c.reel}-${c.row}`}
+          className="ds-tease-mark"
+          style={{ left: c.reel * (cell + gap), top: c.row * cell, width: cell, height: cell }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ *
  * Locked orbs
  * ------------------------------------------------------------------ */
 

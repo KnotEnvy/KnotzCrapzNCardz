@@ -18,6 +18,7 @@
 
 import { motion } from 'motion/react';
 import * as React from 'react';
+import { BOARD_JACKPOTS, isTense } from '@/components/features/linkTension';
 import { FxStyles, cn } from '@/components/ui/primitives';
 import { JACKPOTS } from '@/lib/engine/paytable';
 import { JACKPOT_IDS, type JackpotId } from '@/lib/engine/types';
@@ -36,6 +37,9 @@ export function JackpotLadder(): React.JSX.Element {
   const totalBet = useSlots((s) => s.totalBet);
   const jackpotWon = useSlots((s) => s.jackpotWon);
   const reduced = useSlots((s) => s.prefs.reducedMotion);
+  /* Orbs held, while a link is running. MAJOR and GRAND are won by filling
+     cells, so for the length of the feature their rungs are also gauges. */
+  const held = useSlots((s) => (s.hold ? s.hold.orbs.length : null));
 
   return (
     <div className="w-full max-w-5xl shrink-0">
@@ -48,7 +52,11 @@ export function JackpotLadder(): React.JSX.Element {
           const { color, weight } = JACKPOT_STYLE[id];
           const value = JACKPOTS[id] * totalBet;
           const won = jackpotWon === id;
-          const dimmed = jackpotWon !== null && !won;
+          const target = BOARD_JACKPOTS.find((j) => j.id === id)?.at;
+          const chasing = held !== null && target !== undefined && held < target;
+          const tense = chasing && isTense(held, target);
+          /* A GRAND still being chased is not dimmed by a MINI already won. */
+          const dimmed = jackpotWon !== null && !won && !chasing;
 
           return (
             <li key={id} className="min-w-0">
@@ -68,7 +76,7 @@ export function JackpotLadder(): React.JSX.Element {
                   dimmed && 'opacity-30',
                 )}
                 style={{
-                  borderColor: won ? color : 'color-mix(in srgb, var(--color-gold-800) 55%, transparent)',
+                  borderColor: won || tense ? color : 'color-mix(in srgb, var(--color-gold-800) 55%, transparent)',
                   background: won
                     ? `linear-gradient(180deg, color-mix(in srgb, ${color} 42%, transparent), rgba(5,6,10,0.9))`
                     : `linear-gradient(180deg, color-mix(in srgb, ${color} 11%, transparent), rgba(5,6,10,0.85))`,
@@ -93,6 +101,11 @@ export function JackpotLadder(): React.JSX.Element {
                   style={{ color }}
                 >
                   {id}
+                  {chasing ? (
+                    <span className="numeric ml-1 tracking-normal text-gold-200">
+                      {held}/{target}
+                    </span>
+                  ) : null}
                 </span>
                 <span
                   className={cn('numeric relative mt-0.5 block truncate leading-none font-black', weight)}
@@ -100,6 +113,33 @@ export function JackpotLadder(): React.JSX.Element {
                 >
                   {moneyShort(value)}
                 </span>
+
+                {/* The approach. Laid over the plate rather than added to it, so
+                    the ladder is the same height with a link running or not. */}
+                {chasing ? (
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-ink-950/70"
+                  >
+                    <span
+                      className="block h-full origin-left transition-transform duration-300"
+                      style={{ background: color, transform: `scaleX(${held / target})` }}
+                    />
+                  </span>
+                ) : null}
+                {tense ? (
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'pointer-events-none absolute inset-0 rounded-md',
+                      !reduced && 'ds-tension fx-decorative',
+                    )}
+                    style={{
+                      boxShadow:
+                        'inset 0 0 0 1px var(--color-gold-300), inset 0 0 18px color-mix(in srgb, var(--color-gold-500) 70%, transparent)',
+                    }}
+                  />
+                ) : null}
 
                 {won ? (
                   <span

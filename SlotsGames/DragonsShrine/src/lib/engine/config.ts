@@ -139,8 +139,35 @@ export const TURBO_SCALE = 0.38;
 /** Autoplay's pause between spins, before turbo. */
 export const AUTOPLAY_GAP = 520;
 
-/** The autoplay counts offered in the menu. Infinity is deliberate and stoppable. */
-export const AUTOPLAY_COUNTS = [10, 25, 50, 100, 250, Infinity] as const;
+/**
+ * The autoplay counts offered in the menu. All of them end.
+ *
+ * There used to be an Infinity here, on the grounds that it was stoppable. A
+ * run that only stops if somebody remembers to stop it is not a preset.
+ */
+export const AUTOPLAY_COUNTS = [10, 25, 50, 100] as const;
+
+/** The longest run the store will accept, whoever is asking. */
+export const AUTOPLAY_MAX = 100;
+
+/**
+ * The stop conditions a run can carry, as multiples of the stake. `null` is off.
+ *
+ * Multiples rather than cash, so the menu means the same thing at every rung of
+ * the ladder; the store resolves them to whole cents when the run starts.
+ */
+export const AUTOPLAY_LOSS_LIMITS = [null, 20, 50, 100] as const;
+export const AUTOPLAY_WIN_LIMITS = [null, 15, 30, 50] as const;
+
+/* ------------------------------------------------------------------ *
+ * Reality check
+ * ------------------------------------------------------------------ */
+
+/** Minutes of play between reality checks. Zero is off. */
+export const REALITY_CHECK_MINUTES = [0, 15, 30, 60] as const;
+
+/** What a cabinet nobody has configured uses. */
+export const DEFAULT_REALITY_CHECK_MINUTES = 30;
 
 /* ------------------------------------------------------------------ *
  * Keyboard

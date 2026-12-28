@@ -18,10 +18,11 @@
 
 import { AnimatePresence, motion } from 'motion/react';
 import * as React from 'react';
+import { BOARD_JACKPOTS, TENSION_FROM, isTense } from './linkTension';
 import { OverlayShell, Pop } from './shell';
 import { SymbolArt } from '@/components/symbols/Symbol';
 import { Badge, cn } from '@/components/ui/primitives';
-import { HOLD_RESPINS, JACKPOTS, MAJOR_AT_CELLS } from '@/lib/engine/paytable';
+import { HOLD_RESPINS, JACKPOTS } from '@/lib/engine/paytable';
 import { CELLS, REELS, ROWS, type JackpotId, type Orb } from '@/lib/engine/types';
 import { count, money, moneyShort } from '@/lib/format';
 
@@ -109,7 +110,7 @@ function Niche({
         </span>
       ) : null}
       <span
-        className="numeric relative px-0.5 text-center text-[clamp(0.55rem,2.1vw,0.9rem)] leading-none font-black"
+        className="numeric relative px-0.5 text-center text-[clamp(0.55rem,2.1vw,0.9rem)] leading-none font-black tight:text-[0.65rem]"
         style={{ color: 'var(--color-gold-200)', textShadow: '0 1px 2px rgba(0,0,0,0.9)' }}
       >
         {moneyShort(orb.amount)}
@@ -150,6 +151,7 @@ export function HoldAndWin({
   const empty = CELLS - filled;
   const full = empty === 0;
   const oneLeft = empty === 1;
+  const tense = filled >= TENSION_FROM && !full;
 
   /*
    * A landing is the only thing on this screen worth interrupting for, and the
@@ -198,10 +200,15 @@ export function HoldAndWin({
         </div>
       </div>
 
-      {/* The board. */}
+      {/* The board. Its niches are square, so its width decides its height: in the
+          landscape layout it takes its width from the height that is left once
+          the header, the respins and the padding have had theirs. Without that a
+          phone on its side pushes the counter -- the point of the screen -- off
+          the bottom of the glass. */}
       <div
         className={cn(
           'relative w-full rounded-xl border-2 p-2 transition-colors sm:p-3',
+          'tight:w-[calc((100dvh-10rem)*1.25)] tight:p-1.5',
           full
             ? 'border-[var(--jackpot-grand)]'
             : oneLeft
@@ -218,7 +225,7 @@ export function HoldAndWin({
         }}
       >
         <div
-          className="grid gap-1.5 sm:gap-2"
+          className="grid gap-1.5 sm:gap-2 tight:gap-1"
           style={{ gridTemplateColumns: `repeat(${REELS}, minmax(0, 1fr))` }}
           role="group"
           aria-label={`Link board, ${filled} of ${CELLS} niches filled`}
@@ -236,6 +243,23 @@ export function HoldAndWin({
             )),
           )}
         </div>
+
+        {/* Fifteen held and the board itself starts to glow. A still frame of the
+            same light when motion is reduced: the closeness is information, the
+            pulse is only emphasis. */}
+        {tense ? (
+          <span
+            aria-hidden
+            className={cn(
+              'pointer-events-none absolute -inset-0.5 rounded-xl',
+              !reduced && 'ds-tension fx-decorative',
+            )}
+            style={{
+              boxShadow:
+                '0 0 0 2px var(--color-gold-400), 0 0 46px -4px var(--color-gold-500), inset 0 0 40px -8px var(--color-gold-600)',
+            }}
+          />
+        ) : null}
 
         {/* The reset, said out loud. */}
         <AnimatePresence>
@@ -289,7 +313,7 @@ export function HoldAndWin({
               trigger={`${respinsLeft}-${filled}`}
               reduced={reduced}
               className={cn(
-                'numeric text-[clamp(1.8rem,9vw,3.4rem)] leading-none font-black',
+                'numeric text-[clamp(1.8rem,9vw,3.4rem)] leading-none font-black tight:text-[1.8rem]',
                 respinsLeft >= HOLD_RESPINS
                   ? 'text-jade-300'
                   : respinsLeft === 1
@@ -315,10 +339,29 @@ export function HoldAndWin({
         </div>
 
         <div className="min-w-[9rem] flex-1">
-          <div className="mb-1 flex justify-between text-[9px] font-bold tracking-[0.18em] text-ink-400 uppercase">
-            <span>{oneLeft ? 'One niche left' : `${count(empty)} niches left`}</span>
-            <span className="numeric">
-              {MAJOR_AT_CELLS} = MAJOR &middot; {CELLS} = GRAND
+          <div className="mb-1 flex items-center justify-between gap-2 text-[9px] font-bold tracking-[0.12em] text-ink-300 uppercase">
+            <span className="min-w-0 truncate">
+              {oneLeft ? 'One niche left' : `${count(empty)} niches left`}
+            </span>
+            {/* The two prizes the board pays, each as a count towards itself. */}
+            <span className="flex shrink-0 gap-1.5">
+              {BOARD_JACKPOTS.map(({ id, at }) => (
+                <span
+                  key={id}
+                  className="numeric rounded-sm border px-1 py-px tracking-normal"
+                  style={{
+                    color: JACKPOT_COLOR[id],
+                    borderColor:
+                      filled >= at || isTense(filled, at) ? JACKPOT_COLOR[id] : 'transparent',
+                    background:
+                      filled >= at
+                        ? `color-mix(in srgb, ${JACKPOT_COLOR[id]} 24%, transparent)`
+                        : undefined,
+                  }}
+                >
+                  {id} {filled >= at ? 'won' : `${filled}/${at}`}
+                </span>
+              ))}
             </span>
           </div>
           <div className="relative h-2 w-full overflow-hidden rounded-full bg-ink-800">
@@ -326,11 +369,14 @@ export function HoldAndWin({
               className="h-full rounded-full bg-gradient-to-r from-violet-500 to-[var(--jackpot-grand)] transition-[width] duration-300"
               style={{ width: `${(filled / CELLS) * 100}%` }}
             />
-            <span
-              className="absolute top-0 h-full w-px bg-[var(--jackpot-major)]"
-              style={{ left: `${(MAJOR_AT_CELLS / CELLS) * 100}%` }}
-              aria-hidden
-            />
+            {BOARD_JACKPOTS.filter((j) => j.at < CELLS).map(({ id, at }) => (
+              <span
+                key={id}
+                className="absolute top-0 h-full w-0.5"
+                style={{ left: `${(at / CELLS) * 100}%`, background: JACKPOT_COLOR[id] }}
+                aria-hidden
+              />
+            ))}
           </div>
         </div>
 

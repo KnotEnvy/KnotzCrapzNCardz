@@ -96,6 +96,9 @@ function Trail({ index, reduced }: { index: number; reduced: boolean }) {
 
 export function TopGlass(): React.JSX.Element {
   const banner = useSlots((s) => s.banner);
+  /* Only at rest. A feature that ended an autoplay run has the glass to itself
+     until it is over, and the line is still there when it is. */
+  const notice = useSlots((s) => (s.phase === 'IDLE' ? s.notice : null));
   const free = useSlots((s) => s.free);
   const reduced = useSlots((s) => s.prefs.reducedMotion);
 
@@ -115,7 +118,7 @@ export function TopGlass(): React.JSX.Element {
 
         <div className="flex min-w-0 flex-1 flex-col items-center justify-center">
           {/* The title. It never leaves; a banner sits over it. */}
-          <div className="relative">
+          <div className={cn('relative transition-opacity', notice && !banner && 'opacity-15')}>
             <h1
               className="display text-center text-[clamp(1.05rem,4.4vw,2.15rem)] leading-none font-black text-transparent"
               style={{
@@ -189,6 +192,21 @@ export function TopGlass(): React.JSX.Element {
         </div>
 
         <Finial flip />
+
+        {/* The aside: why autoplay stopped. Said in the same place as the shout
+            and in the opposite voice -- small, still and polite -- because the
+            player it is for may be coming back to the machine to find out. */}
+        <div
+          className="pointer-events-none absolute inset-0 flex items-center justify-center px-2"
+          role="status"
+          aria-live="polite"
+        >
+          {notice && !banner ? (
+            <span className="max-w-full truncate rounded-md border border-gold-700/70 bg-ink-950/95 px-3 py-1.5 text-[11px] font-semibold text-gold-200 sm:text-xs">
+              {notice}
+            </span>
+          ) : null}
+        </div>
 
         {/* The shout. Absolutely placed so its arrival never reflows the bar. */}
         <div

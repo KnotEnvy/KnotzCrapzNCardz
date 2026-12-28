@@ -107,6 +107,60 @@ export interface FeatureCard {
 }
 
 /* ------------------------------------------------------------------ *
+ * Responsible play
+ *
+ * ADDED. All of it is accounting over figures the engine already produced:
+ * nothing here can change what a spin pays, only whether another one starts.
+ * ------------------------------------------------------------------ */
+
+/** What the player asks for when a run starts. Multiples of the stake; null is off. */
+export interface AutoplayLimits {
+  /** Stop once the run is this many stakes down. */
+  lossMultiple: number | null;
+  /** Stop on any one paid spin returning at least this many stakes. */
+  singleWinMultiple: number | null;
+  /** Stop, rather than carry on afterwards, when a feature lights. */
+  stopOnFeature: boolean;
+}
+
+/** An autoplay run in flight, with its limits resolved to whole cents. */
+export interface AutoplayRun {
+  left: number;
+  total: number;
+  /** Cents. The run ends when its net reaches minus this. */
+  lossLimit: number | null;
+  /** Cents. */
+  singleWinLimit: number | null;
+  stopOnFeature: boolean;
+  /** `won - wagered` when the run began; the run's own net is measured from it. */
+  startNet: number;
+  /** `won` before the spin in flight was paid for, so a feature it lights counts as its win. */
+  wonBefore: number;
+}
+
+/** Minutes between reality checks. Zero is off. */
+export type RealityCheckMinutes = 0 | 15 | 30 | 60;
+
+/** The accounting a reality check puts in front of the player. Money is cents. */
+export interface RealityCheck {
+  elapsedMs: number;
+  spins: number;
+  wagered: number;
+  won: number;
+  /** `won - wagered`. */
+  net: number;
+}
+
+/** What was rescued when a screen failed mid-play. */
+export interface RecoveryReport {
+  source: 'SPIN' | FeatureId | 'GAMBLE';
+  /** Cents that spin, feature or gamble came to. All of it is in the bankroll. */
+  amount: number;
+  /** Free spins that had been awarded and will not now be played. */
+  unplayedSpins: number;
+}
+
+/* ------------------------------------------------------------------ *
  * Sound
  * ------------------------------------------------------------------ */
 
@@ -183,6 +237,12 @@ export interface Preferences {
   showLines: boolean;
   /** Left-handed layout puts the spin button on the other side. */
   leftHanded: boolean;
+  /**
+   * ADDED. Minutes of play between reality checks. Optional because it was
+   * added after the contract was published; treat an absent value as the
+   * default in `engine/config.ts`.
+   */
+  realityCheckMinutes?: RealityCheckMinutes;
 }
 
 /* ------------------------------------------------------------------ *
@@ -244,11 +304,30 @@ export interface SlotsState {
 
   /* --- session --- */
   seed: string;
-  /** ADDED. `Date.now()` when this session began, for the session clock. */
+  /**
+   * ADDED. `Date.now()` when this session began, for the session clock. Moved
+   * forward by the length of every pause, so `now - startedAt` is time played.
+   */
   startedAt: number;
+  /** ADDED. Set while the clock is stopped because the attract screen is up. */
+  sessionPausedAt: number | null;
+  /**
+   * ADDED. The lifetime figures when this session began. `stats` is saved
+   * between visits and the clock is not, so a reality check has to subtract
+   * these or it would quote last week's losses against ten minutes of play.
+   */
+  sessionBase: { spins: number; wagered: number; won: number };
+  /** ADDED. Milliseconds of play at which the last reality check was answered. */
+  realityCheckFrom: number;
+  /** ADDED. The check waiting for an answer. No spin starts while this is set. */
+  realityCheck: RealityCheck | null;
   stats: SessionStats;
   history: HistoryEntry[];
-  autoplay: { left: number; total: number } | null;
+  autoplay: AutoplayRun | null;
+  /** ADDED. A quiet line for the marquee: why autoplay stopped. Lasts until the next spin. */
+  notice: string | null;
+  /** ADDED. What the last {@link SlotsState.recoverFromError} saved. Lasts until the next spin. */
+  recovery: RecoveryReport | null;
   prefs: Preferences;
   /** Set when a spin cannot be paid for. */
   message: string | null;
@@ -260,7 +339,8 @@ export interface SlotsState {
   betUp: () => void;
   betDown: () => void;
   maxBet: () => void;
-  startAutoplay: (count: number) => void;
+  /** Limits left out fall back to stopping on a BIG win and on any feature. */
+  startAutoplay: (count: number, limits?: Partial<AutoplayLimits>) => void;
   stopAutoplay: () => void;
   buyFeature: (option: BuyOption) => void;
   /**
@@ -276,4 +356,19 @@ export interface SlotsState {
   setPref: <K extends keyof Preferences>(key: K, value: Preferences[K]) => void;
   newSession: (seed?: string) => void;
   dismissMessage: () => void;
+  /** ADDED. Open the reality check if one is due and the machine is at rest. */
+  pollRealityCheck: () => void;
+  /** ADDED. "Continue playing": close the check and start the next interval. */
+  acknowledgeRealityCheck: () => void;
+  /** ADDED. "Take a break": close the check, stop the clock and quiet the machine. */
+  takeBreak: () => void;
+  /** ADDED. Stop and restart the session clock around the attract screen. */
+  pauseSession: () => void;
+  resumeSession: () => void;
+  /**
+   * ADDED. Stop everything, bank whatever was honestly in play, and come to
+   * rest. Safe at any moment, and calling it again returns the same report
+   * without paying anything twice. Null when nothing was in play to save.
+   */
+  recoverFromError: () => RecoveryReport | null;
 }

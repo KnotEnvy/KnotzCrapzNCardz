@@ -207,15 +207,18 @@
   transition: opacity 220ms ease;
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--color-ember-400) 34%, transparent) 0%,
-    transparent 32%,
-    transparent 68%,
-    color-mix(in srgb, var(--color-ember-500) 34%, transparent) 100%
+    color-mix(in srgb, var(--color-gold-400) 40%, transparent) 0%,
+    color-mix(in srgb, var(--color-cinnabar-500) 14%, transparent) 26%,
+    transparent 42%,
+    transparent 58%,
+    color-mix(in srgb, var(--color-cinnabar-500) 18%, transparent) 74%,
+    color-mix(in srgb, var(--color-ember-500) 46%, transparent) 100%
   );
+  /* Inside the reel only: a reel clips, so the light that spills onto the frame
+     is a separate layer. See .ds-tease-rim. */
   box-shadow:
-    inset 0 0 0 2px color-mix(in srgb, var(--color-gold-300) 85%, transparent),
-    inset 0 0 calc(var(--cell-size) * 0.4) color-mix(in srgb, var(--color-ember-400) 45%, transparent),
-    0 0 calc(var(--cell-size) * 0.55) color-mix(in srgb, var(--color-ember-500) 60%, transparent);
+    inset 0 0 0 2px color-mix(in srgb, var(--color-gold-300) 90%, transparent),
+    inset 0 0 calc(var(--cell-size) * 0.42) color-mix(in srgb, var(--color-cinnabar-500) 60%, transparent);
 }
 
 .ds-reel[data-status='TEASE'] .ds-reel-tease {
@@ -240,6 +243,52 @@
 }
 .ds-reel[data-status='TEASE'] .ds-reel-tease::after {
   animation: ds-tease-shaft 900ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* The spill: a gilt line standing on the joinery, crimson heat behind it. Only
+   its opacity moves, so it is one composited layer however large the glow. */
+.ds-tease {
+  position: absolute;
+  inset: 0;
+  --ds-heat: var(--color-cinnabar-500);
+  --ds-rim: var(--color-gold-300);
+}
+.ds-tease[data-kind='ORB'] {
+  --ds-heat: var(--color-ember-500);
+  --ds-rim: var(--color-ember-200);
+}
+/* One short of the feature -- two pearls, or five orbs -- and it burns at full.
+   Four orbs is a tease too, but a cooler one: the glass should not claim to be
+   closer than the board is. */
+.ds-tease[data-near='0'] {
+  filter: saturate(0.75) brightness(0.8);
+}
+.ds-tease-rim {
+  position: absolute;
+  border-radius: calc(var(--cell-size) * 0.06);
+  box-shadow:
+    0 0 0 calc(var(--cell-size) * 0.02) var(--ds-rim),
+    0 0 calc(var(--cell-size) * 0.12) calc(var(--cell-size) * 0.02) var(--color-gold-500),
+    0 0 calc(var(--cell-size) * 0.5) calc(var(--cell-size) * 0.06)
+      color-mix(in srgb, var(--ds-heat) 80%, transparent);
+  animation: ds-tease-glow 620ms ease-in-out infinite alternate;
+}
+.ds-tease-mark {
+  position: absolute;
+  border-radius: 999px;
+  box-shadow:
+    inset 0 0 0 calc(var(--cell-size) * 0.025) var(--ds-rim),
+    0 0 calc(var(--cell-size) * 0.28) color-mix(in srgb, var(--ds-heat) 75%, transparent);
+  scale: 0.92;
+  animation: ds-tease-glow 620ms ease-in-out infinite alternate;
+}
+@keyframes ds-tease-glow {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes ds-tease-pulse {
@@ -280,10 +329,13 @@
 /* ------------------------------------------------------------------ *
  * Glass
  *
- * A cabinet's reels sit behind a sheet of glass with a light above it. Two
- * layers do all of the work: a vertical vignette so the band reads as
- * continuing past the window, and a single soft reflection sweeping the top
- * third. Both are pointer-transparent and neither ever repaints.
+ * A cabinet's reels sit behind a sheet of glass with a light above it. Three
+ * things do all of the work: a vertical vignette so the band reads as
+ * continuing past the window, a still catch-light across the top left corner
+ * with the hard lower edge that says "pane" rather than "haze", and a single
+ * soft reflection sweeping past now and then. The catch-light is kept at a few
+ * percent and off the middle rows: glass is never worth a symbol. All of it is
+ * pointer-transparent and none of it ever repaints.
  * ------------------------------------------------------------------ */
 
 .ds-glass {
@@ -301,6 +353,12 @@
       transparent 80%,
       rgb(0 0 0 / 0.16) 93%,
       rgb(0 0 0 / 0.62) 100%
+    ),
+    linear-gradient(
+      168deg,
+      rgb(255 246 220 / 0.1) 0%,
+      rgb(255 246 220 / 0.045) 19%,
+      transparent 19.4%
     ),
     radial-gradient(120% 60% at 50% -10%, rgb(255 255 255 / 0.07) 0%, transparent 60%);
 }
@@ -586,7 +644,10 @@
 }
 .ds-cabinet[data-reduced-motion='1'] .ds-sheen::before,
 .ds-cabinet[data-reduced-motion='1'] .ds-impact,
-.ds-cabinet[data-reduced-motion='1'] .ds-reel-tease::after {
+.ds-cabinet[data-reduced-motion='1'] .ds-reel-tease,
+.ds-cabinet[data-reduced-motion='1'] .ds-reel-tease::after,
+.ds-cabinet[data-reduced-motion='1'] .ds-tease-rim,
+.ds-cabinet[data-reduced-motion='1'] .ds-tease-mark {
   animation: none !important;
 }
 .ds-cabinet[data-reduced-motion='1'] .ds-line-run,
@@ -598,7 +659,10 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ds-sheen::before,
+  .ds-reel-tease,
   .ds-reel-tease::after,
+  .ds-tease-rim,
+  .ds-tease-mark,
   .ds-impact {
     animation: none !important;
   }

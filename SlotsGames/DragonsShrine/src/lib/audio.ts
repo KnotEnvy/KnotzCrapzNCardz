@@ -132,6 +132,8 @@ export interface SoundOptions {
   gain?: number;
   /** Semitone offset, for sounds that step up as something builds. */
   pitch?: number;
+  /** Where it comes from, -1 hard left to 1 hard right. Omitted is unpanned. */
+  pan?: number;
 }
 
 /* ------------------------------------------------------------------ *
@@ -335,12 +337,59 @@ interface Cue {
   p: number;
 }
 
+/** Where each reel stands in the stereo field. Wide enough to hear, short of the edges. */
+const REEL_PAN = [-0.62, -0.31, 0, 0.31, 0.62] as const;
+
+/** The `pan` for anything that happens on a given reel. */
+export function reelPan(reel: number): number {
+  return REEL_PAN[reel] ?? 0;
+}
+
+/**
+ * Puts a voice somewhere, and hands back the node to play it into.
+ *
+ * A StereoPannerNode is equal-power, so on its own it would drop a centred
+ * voice by 3 dB on each side and quietly retune every level in the header. The
+ * gain after it undoes that by exactly enough to put the *louder* channel back
+ * at unity. The consequences are the two that matter: a centred voice is
+ * sample-for-sample the unpanned one, and no panned voice can peak higher than
+ * its calibrated level -- panning only ever takes away from the far side.
+ *
+ * Falls back to the bus where there is no StereoPannerNode, which is older
+ * Safari and every test shim: the sound still plays, from the middle.
+ */
+function placed(c: AudioContext, out: AudioNode, pan: number | undefined): AudioNode {
+  if (pan === undefined || !Number.isFinite(pan)) return out;
+  if (typeof c.createStereoPanner !== 'function') return out;
+  const at = clamp(pan, -1, 1);
+  const node = c.createStereoPanner();
+  node.pan.value = at;
+  const makeup = c.createGain();
+  // Mono in: the near side of an equal-power pan is cos((1 - |pan|) * pi / 4).
+  makeup.gain.value = 1 / Math.cos(((1 - Math.abs(at)) * Math.PI) / 4);
+  node.connect(makeup);
+  makeup.connect(out);
+  return node;
+}
+
+/**
+ * A few cents either way, as semitones.
+ *
+ * For the voices that repeat fast enough to be heard as a machine: forty meter
+ * ticks at mathematically exact pitches is a sequencer, and forty that are each
+ * very slightly out is a hopper of coins. Small enough never to read as out of
+ * tune, and it moves pitch only, so no level depends on it.
+ */
+function waver(cents: number): number {
+  return ((Math.random() * 2 - 1) * cents) / 100;
+}
+
 function begin(opts: SoundOptions): Cue | null {
   const c = audio();
   if (!c || !sfxBus || !soundOn) return null;
   return {
     c,
-    out: sfxBus,
+    out: placed(c, sfxBus, opts.pan),
     t: c.currentTime + Math.max(0, opts.delay ?? 0),
     g: opts.gain ?? 1,
     p: opts.pitch ?? 0,
@@ -1237,7 +1286,7 @@ const CUES: Record<CueName, (q: Cue) => void> = {
    */
   meterCount: (q) => {
     const step = q.p !== 0 ? 0 : nextMeterStep(q.c.currentTime);
-    const hz = semi(deg(10 + step), q.p);
+    const hz = semi(deg(10 + step), q.p + waver(9));
     pluck(q.c, q.out, q.t, 0.085 * q.g, hz, 0.26, 1.3);
     hiss(q.c, q.out, { at: q.t, gain: 0.035 * q.g, decay: 0.01, freq: 6000, q: 0.8, type: 'highpass' });
   },
@@ -1290,10 +1339,13 @@ const CUES: Record<CueName, (q: Cue) => void> = {
 
   /** The orb locking into its niche: a mechanism, not a bell. */
   orbLock: (q) => {
-    wood(q.c, q.out, q.t, 0.24 * q.g, 340);
+    // One offset for the whole mechanism, so its two notes stay in tune with
+    // each other and only the locks differ.
+    const p = q.p + waver(12);
+    wood(q.c, q.out, q.t, 0.24 * q.g, semi(340, p));
     hiss(q.c, q.out, { at: q.t, gain: 0.14 * q.g, decay: 0.035, freq: 2600, q: 2.6 });
-    pluck(q.c, q.out, q.t + 0.04, 0.14 * q.g, semi(deg(7), q.p), 0.5, 1.2);
-    pluck(q.c, q.out, q.t + 0.1, 0.12 * q.g, semi(deg(9), q.p), 0.6, 1.2);
+    pluck(q.c, q.out, q.t + 0.04, 0.14 * q.g, semi(deg(7), p), 0.5, 1.2);
+    pluck(q.c, q.out, q.t + 0.1, 0.12 * q.g, semi(deg(9), p), 0.6, 1.2);
     tone(q.c, q.out, {
       at: q.t,
       gain: 0.12 * q.g,
@@ -1996,10 +2048,11 @@ function startEffectLoop(name: LoopName, opts: SoundOptions) {
   if (!c || !sfxBus || !soundOn) return;
   if (loops.has(name)) return;
   const g = opts.gain ?? 1;
+  const out = placed(c, sfxBus, opts.pan);
   let loop: Loop;
-  if (name === 'reelLoop') loop = startReelLoop(c, sfxBus, 0.5 * g);
-  else if (name === 'anticipation') loop = startAnticipation(c, sfxBus, 0.34 * g, opts.pitch ?? 0);
-  else loop = startFreeAmbience(c, sfxBus, 0.78 * g);
+  if (name === 'reelLoop') loop = startReelLoop(c, out, 0.5 * g);
+  else if (name === 'anticipation') loop = startAnticipation(c, out, 0.34 * g, opts.pitch ?? 0);
+  else loop = startFreeAmbience(c, out, 0.78 * g);
   loops.set(name, loop);
 }
 
@@ -2236,7 +2289,7 @@ export function __resetAudioForMeasurement(): void {
  * `delay` places it on the spin's timeline, `gain` scales this one voice, and
  * `pitch` shifts everything tonal in it by that many semitones — which is what
  * lets the caller walk the meter up the scale as it counts, or say which reel
- * a stop belongs to. The three loop names start their loop instead; call
+ * a stop belongs to. `pan` places it across the cabinet. The three loop names start their loop instead; call
  * {@link stopLoop} with the same name to end it.
  */
 export function playSound(name: SoundName, opts: SoundOptions = {}): void {
