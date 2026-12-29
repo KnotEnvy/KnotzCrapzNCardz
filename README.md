@@ -1,12 +1,10 @@
 # Knotz Crapz N Cardz
 
-[<img src="TableGames/craps/public/icons/icon-192.png" alt="Knotz Craps game icon" width="88">](https://knotenvy.github.io/KnotzCrapzNCardz/)
+[<img src="casino/shell/public/icons/icon-192.png" alt="Knotz Casino app icon" width="88">](https://knotenvy.github.io/KnotzCrapzNCardz/)
 
-**[Play Knotz Craps in your browser →](https://knotenvy.github.io/KnotzCrapzNCardz/)**
+**[Play Knotz Casino in your browser (or install as a full-screen PWA) →](https://knotenvy.github.io/KnotzCrapzNCardz/)**
 
-Take the shooter’s spot at a full craps table: start with a come-out roll, set the point and watch two simulated dice settle on the felt. This is a free game from Hacktivate Nation Studios. All chips are for practice; there are no deposits, cash-outs or prizes.
-
-The link above opens **standalone Craps**. The multi-game floor and other games below are source projects to run locally, not part of the public Pages build.
+One shared free-play bankroll across all five tables — **Craps**, **Blackjack 21**, **Three Card Poker**, **Roulette**, and **Dragon's Shrine Slots**. Install to your home screen on iOS, Android, or desktop Chrome/Edge to launch full-screen without the browser address bar. All chips are for free-play simulation only; there are no deposits, real-money wagers, cash-outs, or prizes.
 
 ## Run the casino locally
 
