@@ -284,11 +284,13 @@ const KIND_LABEL: Record<string, string> = {
 export function Ledger({ games }: { games: GameManifest[] }): React.JSX.Element {
   const entries = useFloor((s) => s.ledger);
   const load = useFloor((s) => s.loadLedger);
+  const token = useFloor((s) => s.token);
+  const balance = useFloor((s) => s.wallet?.balance);
   const bySlug = new Map(games.map((g) => [g.slug, g]));
 
   React.useEffect(() => {
-    void load();
-  }, [load]);
+    if (token) void load();
+  }, [load, token, balance]);
 
   return (
     <section>

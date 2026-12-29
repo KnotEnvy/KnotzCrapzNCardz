@@ -3,22 +3,19 @@
 /**
  * The membership desk.
  *
- * A player arrives as a guest with a wallet and no password, which is the right
- * default for a play-money floor: the path from landing on the page to a first
- * bet should have nothing in it. The cost is that their token *is* their
- * account, so the browser holding it is the only copy — and this dialog is
- * where that gets fixed, without losing the bankroll or the open tables.
+ * On a server-backed floor, a player arrives as a guest and can claim their
+ * bankroll with a handle and password or sign into another account.
  *
- * Which is why "claim" is a different call from "register": it upgrades the row
- * that already has the money in it, rather than creating a second one and
- * leaving the first behind.
+ * In static free-play mode (`NEXT_PUBLIC_STATIC_FLOOR=1`), there is no server
+ * and no password: the dialog becomes a clean local profile where the player
+ * can rename their handle or reset their free-play bankroll back to $5,000.
  */
 
 import * as React from 'react';
 import { Button, Dialog, Tag } from '@/components/ui/primitives';
 import { money } from '@/lib/money';
 import { useFloor } from '@/lib/floor';
-import { FloorError } from '@/lib/api';
+import { FloorError, STATIC_FLOOR } from '@/lib/api';
 
 type Mode = 'overview' | 'claim' | 'signin';
 
@@ -30,7 +27,174 @@ export function AccountDialog({
   onClose: () => void;
 }): React.JSX.Element {
   // Keyed on `open`, so every opening is a fresh mount with fresh fields.
-  return <Desk key={open ? 'open' : 'shut'} open={open} onClose={onClose} />;
+  return STATIC_FLOOR ? (
+    <LocalDesk key={open ? 'open' : 'shut'} open={open} onClose={onClose} />
+  ) : (
+    <Desk key={open ? 'open' : 'shut'} open={open} onClose={onClose} />
+  );
+}
+
+function LocalDesk({ open, onClose }: { open: boolean; onClose: () => void }): React.JSX.Element {
+  const player = useFloor((s) => s.player);
+  const wallet = useFloor((s) => s.wallet);
+  const total = useFloor((s) => s.total);
+  const openTables = useFloor((s) => s.openTables);
+  const renameLocal = useFloor((s) => s.renameLocal);
+  const resetLocal = useFloor((s) => s.resetLocal);
+
+  const [handle, setHandle] = React.useState(player?.handle ?? '');
+  const [busy, setBusy] = React.useState(false);
+  const [problem, setProblem] = React.useState<string | null>(null);
+  const [saved, setSaved] = React.useState(false);
+  const [confirmReset, setConfirmReset] = React.useState(false);
+
+  const trimmed = handle.trim();
+  const handleValid = /^[A-Za-z0-9_-]{3,20}$/.test(trimmed);
+  const unchanged = trimmed === (player?.handle ?? '');
+
+  const saveHandle = async () => {
+    setBusy(true);
+    setProblem(null);
+    setSaved(false);
+    try {
+      await renameLocal(trimmed);
+      setSaved(true);
+    } catch (error) {
+      setProblem(error instanceof FloorError ? error.message : 'Could not update handle.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doReset = async () => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await resetLocal();
+      setConfirmReset(false);
+      onClose();
+    } catch {
+      setProblem('Could not reset the local bankroll.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onClose={onClose} title="Local profile">
+      <div className="space-y-5">
+        <div className="flex items-center gap-3">
+          <span className="display grid h-12 w-12 place-items-center rounded-xl bg-neon-cyan/15 text-sm text-neon-cyan ring-1 ring-neon-cyan/35">
+            {(player?.handle ?? '??').slice(0, 2).toUpperCase()}
+          </span>
+          <div>
+            <p className="display text-sm text-void-100">{player?.handle ?? '—'}</p>
+            <Tag className="mt-1" tone="gold">
+              free play · local
+            </Tag>
+          </div>
+        </div>
+
+        <dl className="grid grid-cols-2 gap-3 text-sm">
+          <Stat label="Worth" value={money(total)} lit />
+          <Stat label="Spendable" value={money(wallet?.balance ?? 0)} />
+          <Stat label="On tables" value={money(wallet?.chips ?? 0)} />
+          <Stat label="Open tables" value={String(openTables.length)} />
+          <Stat label="Lifetime action" value={money(wallet?.lifetimeWagered ?? 0)} />
+          <Stat label="Lifetime paid out" value={money(wallet?.lifetimeWon ?? 0)} />
+        </dl>
+
+        <p className="rounded-lg bg-white/[0.03] px-3.5 py-2.5 text-xs leading-relaxed text-void-300 ring-1 ring-white/8">
+          Stored locally on this device. Free play only — no account, no password, no real money,
+          and clearing site data resets your bankroll.
+        </p>
+
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!handleValid || unchanged || busy) return;
+            void saveHandle();
+          }}
+        >
+          <Field
+            label="Display handle"
+            value={handle}
+            onChange={(value) => {
+              setHandle(value);
+              setSaved(false);
+              setProblem(null);
+            }}
+            autoComplete="nickname"
+            hint="Letters, digits, underscore and hyphen. Three to twenty."
+          />
+
+          {problem && (
+            <p className="rounded-lg bg-neon-red/10 px-3 py-2 text-xs text-neon-red ring-1 ring-neon-red/30">
+              {problem}
+            </p>
+          )}
+
+          {saved && (
+            <p className="rounded-lg bg-neon-lime/10 px-3 py-2 text-xs text-neon-lime ring-1 ring-neon-lime/30">
+              Handle updated.
+            </p>
+          )}
+
+          <Button
+            tone="primary"
+            size="md"
+            type="submit"
+            className="w-full"
+            disabled={busy || !handleValid || unchanged}
+          >
+            Save handle
+          </Button>
+        </form>
+
+        <div className="border-t border-white/8 pt-4">
+          {confirmReset ? (
+            <div className="space-y-2.5 rounded-lg bg-neon-red/8 p-3 ring-1 ring-neon-red/25">
+              <p className="text-xs leading-snug text-void-200">
+                Reset your bankroll, open tables, ticker, and cage log back to a fresh $5,000
+                free-play stake?
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  tone="danger"
+                  size="sm"
+                  className="flex-1"
+                  disabled={busy}
+                  onClick={() => void doReset()}
+                >
+                  Confirm reset
+                </Button>
+                <Button
+                  tone="ghost"
+                  size="sm"
+                  className="flex-1"
+                  disabled={busy}
+                  onClick={() => setConfirmReset(false)}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <Button
+              tone="danger"
+              size="md"
+              className="w-full"
+              disabled={busy}
+              onClick={() => setConfirmReset(true)}
+            >
+              Reset bankroll to $5,000
+            </Button>
+          )}
+        </div>
+      </div>
+    </Dialog>
+  );
 }
 
 function Desk({ open, onClose }: { open: boolean; onClose: () => void }): React.JSX.Element {
@@ -42,13 +206,6 @@ function Desk({ open, onClose }: { open: boolean; onClose: () => void }): React.
   const signOut = useFloor((s) => s.signOut);
   const openTables = useFloor((s) => s.openTables);
 
-  /*
-   * A dialog that reopens on the form the player abandoned, with their old
-   * error still under it, reads as broken — so this component is *mounted* by
-   * opening rather than hidden by it. See the export below: `AccountDialog`
-   * keys this on `open`, which resets all five of these for free and without an
-   * effect that has to remember to reset each one.
-   */
   const [mode, setMode] = React.useState<Mode>('overview');
   const [handle, setHandle] = React.useState(() =>
     player?.tier === 'guest' ? '' : (player?.handle ?? ''),

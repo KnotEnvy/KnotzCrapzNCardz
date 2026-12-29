@@ -21,6 +21,7 @@
 
 import * as React from 'react';
 import { create } from 'zustand';
+import { persistKey } from '@/lib/casino/mode';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import {
   cancelSounds,
@@ -802,7 +803,7 @@ export const useGame = create<State>()(
       };
     },
     {
-      name: 'knotz-roulette',
+      name: persistKey('knotz-roulette'),
       version: 1,
       storage: createJSONStorage(() => safeStorage),
       // The stats drawer's state is the window's business, not the session's: a

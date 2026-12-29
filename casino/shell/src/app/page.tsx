@@ -20,6 +20,7 @@ import { AccountDialog } from '@/components/Account';
 import { CompCard } from '@/components/Cashier';
 import { Ledger, Leaderboard, OpenTables } from '@/components/Boards';
 import { GameTile } from '@/components/GameTile';
+import { InstallAppButton, InstallBanner } from '@/components/PwaControls';
 import { Ticker } from '@/components/Ticker';
 import { PlayerChip, WalletHud } from '@/components/WalletHud';
 import { Button, Heading, Panel, Skeleton } from '@/components/ui/primitives';
@@ -119,12 +120,15 @@ export default function FloorPage(): React.JSX.Element {
         <div className="mx-auto flex w-full max-w-[86rem] items-center gap-4 px-4 py-3">
           <Mark />
           <div className="flex-1" />
+          <InstallAppButton />
           <WalletHud />
           <PlayerChip onOpen={() => setAccount(true)} />
         </div>
       </header>
 
       <Ticker />
+
+      <InstallBanner />
 
       {problem && (
         <div className="mx-auto mt-3 w-full max-w-[86rem] px-4">
@@ -155,7 +159,7 @@ export default function FloorPage(): React.JSX.Element {
             </span>
           </h1>
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-void-300">
-            Four games, four engines, one wallet. Buy chips at a table, take them back to the cage
+            Five games, five engines, one wallet. Buy chips at a table, take them back to the cage
             when you are done, and carry the same bankroll to the next one. Every return on this
             floor is a measured figure, printed on the tile.
           </p>
@@ -177,6 +181,7 @@ export default function FloorPage(): React.JSX.Element {
 
             {status === 'booting' && games.length === 0 ? (
               <div className="grid gap-4 sm:grid-cols-2">
+                <Skeleton className="h-80" />
                 <Skeleton className="h-80" />
                 <Skeleton className="h-80" />
                 <Skeleton className="h-80" />

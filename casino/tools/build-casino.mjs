@@ -2,9 +2,11 @@
 /**
  * Builds the whole casino into `casino/dist`.
  *
- *   node casino/tools/build-casino.mjs              everything
- *   node casino/tools/build-casino.mjs craps        one game, plus the shell
- *   node casino/tools/build-casino.mjs --games-only skip the shell
+ *   node casino/tools/build-casino.mjs                            everything (server layout)
+ *   node casino/tools/build-casino.mjs craps                      one game, plus the shell
+ *   node casino/tools/build-casino.mjs --games-only               skip the shell
+ *   node casino/tools/build-casino.mjs --static-floor \
+ *     --base-path=/KnotzCrapzNCardz --out=casino/dist-pages       merged static site for Pages
  *
  * ------------------------------------------------------------------------
  * What this exists to get right
@@ -26,13 +28,12 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..', '..');
-const dist = join(root, 'casino', 'dist');
 
 /**
  * Every app, where it lives, and where the floor serves it.
@@ -47,14 +48,51 @@ const GAMES = [
   { slug: 'blackjack', dir: 'TableGames/blackjack' },
   { slug: 'three-card-poker', dir: 'TableGames/three-card-poker' },
   { slug: 'dragons-shrine', dir: 'SlotsGames/DragonsShrine' },
+  { slug: 'roulette', dir: 'TableGames/roulette' },
 ];
 
 const SHELL = { dir: 'casino/shell' };
 
-const args = process.argv.slice(2);
-const gamesOnly = args.includes('--games-only');
-const shellOnly = args.includes('--shell-only');
-const named = args.filter((a) => !a.startsWith('--'));
+function normalizeBasePath(value) {
+  const trimmed = (value ?? '').trim().replace(/\/+$/, '');
+  if (!trimmed || trimmed === '/') return '';
+  return trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+}
+
+const rawArgs = process.argv.slice(2);
+let gamesOnly = false;
+let shellOnly = false;
+let staticFloor = false;
+let rawBasePath = process.env.CASINO_ROOT_BASE_PATH ?? '';
+let rawOut = '';
+const named = [];
+
+for (let i = 0; i < rawArgs.length; i += 1) {
+  const arg = rawArgs[i];
+  if (arg === '--games-only') {
+    gamesOnly = true;
+  } else if (arg === '--shell-only') {
+    shellOnly = true;
+  } else if (arg === '--static-floor') {
+    staticFloor = true;
+  } else if (arg.startsWith('--base-path=')) {
+    rawBasePath = arg.slice('--base-path='.length);
+  } else if (arg === '--base-path' && i + 1 < rawArgs.length) {
+    rawBasePath = rawArgs[++i];
+  } else if (arg.startsWith('--out=')) {
+    rawOut = arg.slice('--out='.length);
+  } else if (arg === '--out' && i + 1 < rawArgs.length) {
+    rawOut = rawArgs[++i];
+  } else if (arg.startsWith('--')) {
+    console.error(`\nUnknown flag: ${arg}`);
+    process.exit(1);
+  } else {
+    named.push(arg);
+  }
+}
+
+const rootBase = normalizeBasePath(rawBasePath);
+const dist = rawOut ? resolve(rawOut) : join(root, 'casino', staticFloor ? 'dist-pages' : 'dist');
 
 function run(command, commandArgs, cwd, env = {}) {
   process.stdout.write(`\n\x1b[2m$ ${command} ${commandArgs.join(' ')}\x1b[0m  (${relative(root, cwd) || '.'})\n`);
@@ -65,13 +103,18 @@ function run(command, commandArgs, cwd, env = {}) {
   });
 }
 
-/** The package manager, taken from whatever is running this. */
-const pm = process.env.KNOTZ_PM ?? 'pnpm';
+/** The package manager, taken from `KNOTZ_PM` (supports multi-word values like `corepack pnpm`). */
+const pmParts = (process.env.KNOTZ_PM ?? 'pnpm').trim().split(/\s+/).filter(Boolean);
+const [pmCmd, ...pmPrefix] = pmParts.length > 0 ? pmParts : ['pnpm'];
+
+function runPm(pmArgs, cwd, env = {}) {
+  run(pmCmd, [...pmPrefix, ...pmArgs], cwd, env);
+}
 
 function install(cwd) {
   // `--frozen-lockfile` is the point: a build that quietly resolves a different
   // dependency tree than the lockfile describes is not a reproducible build.
-  run(pm, ['install', '--frozen-lockfile'], cwd);
+  runPm(['install', '--frozen-lockfile'], cwd);
 }
 
 function exported(appDir) {
@@ -106,10 +149,10 @@ mkdirSync(dist, { recursive: true });
 if (!shellOnly) {
   for (const game of chosen) {
     const appDir = join(root, game.dir);
-    const basePath = `/games/${game.slug}`;
+    const basePath = `${rootBase}/games/${game.slug}`;
 
     install(appDir);
-    run(pm, ['run', 'build'], appDir, { CASINO_BASE_PATH: basePath });
+    runPm(['run', 'build'], appDir, { CASINO_BASE_PATH: basePath });
 
     const target = join(dist, 'games', game.slug);
     rmSync(target, { recursive: true, force: true });
@@ -122,15 +165,35 @@ if (!shellOnly) {
 if (!gamesOnly) {
   const appDir = join(root, SHELL.dir);
   install(appDir);
-  run(pm, ['run', 'build'], appDir);
+  runPm(['run', 'build'], appDir, {
+    CASINO_BASE_PATH: rootBase,
+    NEXT_PUBLIC_STATIC_FLOOR: staticFloor ? '1' : '',
+  });
 
-  const target = join(dist, 'shell');
-  rmSync(target, { recursive: true, force: true });
-  cpSync(exported(appDir), target, { recursive: true });
-  console.log(`\n\x1b[32m✓\x1b[0m shell → ${relative(root, target)}  (served at /)`);
+  if (staticFloor) {
+    if (existsSync(dist)) {
+      for (const entry of readdirSync(dist)) {
+        if (entry === 'games' || entry === '.nojekyll') continue;
+        rmSync(join(dist, entry), { recursive: true, force: true });
+      }
+    }
+    cpSync(exported(appDir), dist, { recursive: true });
+    console.log(`\n\x1b[32m✓\x1b[0m shell → ${relative(root, dist)}  (served at ${rootBase || '/'})`);
+  } else {
+    const target = join(dist, 'shell');
+    rmSync(target, { recursive: true, force: true });
+    cpSync(exported(appDir), target, { recursive: true });
+    console.log(`\n\x1b[32m✓\x1b[0m shell → ${relative(root, target)}  (served at ${rootBase || '/'})`);
+  }
 }
 
-console.log(`
+if (staticFloor) {
+  writeFileSync(join(dist, '.nojekyll'), '');
+  console.log(`
+\x1b[1mThe static casino is built.\x1b[0m Output: ${relative(root, dist) || dist} (basePath: ${rootBase || '/'})
+`);
+} else {
+  console.log(`
 \x1b[1mThe casino is built.\x1b[0m Point the floor at it:
 
   KNOTZ_SHELL_DIR=${relative(root, join(dist, 'shell'))} \\
@@ -139,3 +202,4 @@ console.log(`
 
 ...then open http://localhost:8090
 `);
+}

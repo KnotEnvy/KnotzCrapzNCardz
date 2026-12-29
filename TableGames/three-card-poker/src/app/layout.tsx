@@ -17,15 +17,17 @@ const inter = Inter({
   display: 'swap',
 });
 
+const base = process.env.CASINO_BASE_PATH?.replace(/\/$/, '') ?? '';
+
 export const metadata: Metadata = {
   title: 'Knotz Three Card Poker',
   description:
     'Three Card Poker as the Strip deals it: Ante and Play, Pair Plus, the Ante Bonus and the 6 Card Bonus, every paytable priced exactly, with a trainer that knows what each fold costs.',
   applicationName: 'Knotz Three Card Poker',
-  manifest: '/manifest.webmanifest',
+  manifest: `${base}/manifest.webmanifest`,
   icons: {
-    icon: '/icons/icon-192.png',
-    apple: '/icons/apple-touch-icon.png',
+    icon: `${base}/icons/icon-192.png`,
+    apple: `${base}/icons/apple-touch-icon.png`,
   },
   // Added to the home screen on an iPhone, this is what makes it open without
   // Safari's chrome around it. iOS ignores the manifest for all of this and

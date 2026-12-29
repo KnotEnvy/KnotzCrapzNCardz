@@ -37,10 +37,12 @@ const button = cva(
 
 export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
-    VariantProps<typeof button> {}
+    VariantProps<typeof button> {
+  ref?: React.Ref<HTMLButtonElement>;
+}
 
-export function Button({ className, variant, size, ...props }: ButtonProps) {
-  return <button className={cn(button({ variant, size }), className)} {...props} />;
+export function Button({ className, variant, size, ref, ...props }: ButtonProps) {
+  return <button ref={ref} className={cn(button({ variant, size }), className)} {...props} />;
 }
 
 /* ------------------------------------------------------------------ *

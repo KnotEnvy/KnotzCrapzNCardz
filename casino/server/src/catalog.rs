@@ -143,6 +143,33 @@ pub static CATALOG: &[Game] = &[
         ],
         live: true,
     },
+    Game {
+        slug: "roulette",
+        title: "Knotz Roulette",
+        tagline: "Double, single and triple zero wheels, la partage, and a ball that really rolls",
+        kind: "table",
+        path: "/games/roulette/",
+        accent: "#10b981",
+        accent_alt: "#e11d48",
+        min_bet: dollars(5),
+        max_bet: dollars(2_500),
+        default_buy_in: dollars(1_000),
+        denominations: &[
+            dollars(1),
+            dollars(5),
+            dollars(25),
+            dollars(100),
+            dollars(500),
+        ],
+        edge_label: "5.26% on double zero · 2.70% single zero · 1.35% la partage",
+        highlights: &[
+            "Double, single and triple zero wheels on six real Strip and European rule sets",
+            "A physics-driven 3D ball that lands in the pocket the RNG drew",
+            "Every inside, outside and racetrack call bet, including finales en plein",
+            "La partage, en prison and surrender, every wager priced exactly",
+        ],
+        live: true,
+    },
 ];
 
 pub fn find(slug: &str) -> Option<&'static Game> {

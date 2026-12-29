@@ -41,12 +41,31 @@ import { CASINO_FLAG } from '@/lib/casino/mode';
 import { money, moneySigned } from '@/lib/money';
 import { useFloor } from '@/lib/floor';
 import {
+  BASE_PATH,
   FloorError,
   floor as api,
   type GameManifest,
   type Seating,
   type TableSession,
 } from '@/lib/api';
+
+function subscribeCompactHeight(callback: () => void): () => void {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {};
+  const mq = window.matchMedia('(max-height: 639px)');
+  mq.addEventListener('change', callback);
+  return () => mq.removeEventListener('change', callback);
+}
+
+function getCompactHeightSnapshot(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(max-height: 639px)').matches;
+}
+
+function resolveIframeSrc(gamePath: string): string {
+  const path =
+    BASE_PATH && !gamePath.startsWith(`${BASE_PATH}/`) ? `${BASE_PATH}${gamePath}` : gamePath;
+  return `${path}?${CASINO_FLAG}=1`;
+}
 
 /**
  * How often a position is written to the server, at most.
@@ -116,6 +135,14 @@ function Table(): React.JSX.Element {
   const [cageProblem, setCageProblem] = React.useState<string | null>(null);
   const [topUp, setTopUp] = React.useState<{ open: boolean; suggested: number } | null>(null);
   const [flash, setFlash] = React.useState<{ key: number; text: string } | null>(null);
+  const [chromeOverride, setChromeOverride] = React.useState<'collapsed' | 'pinned' | null>(null);
+  const [menuOpen, setMenuOpen] = React.useState(false);
+
+  const isCompactHeight = React.useSyncExternalStore(
+    subscribeCompactHeight,
+    getCompactHeightSnapshot,
+    () => false,
+  );
 
   const game = games.find((g) => g.slug === slug) ?? null;
 
@@ -128,7 +155,7 @@ function Table(): React.JSX.Element {
    * be a render behind the other three — and React's compiler is right to
    * refuse it. Everything below is a function of what has loaded.
    */
-  const ready = !!slug && !!token && games.length > 0;
+  const ready = !!slug && !!token && !!wallet && games.length > 0;
   const view = receipt
     ? 'receipt'
     : !ready
@@ -373,6 +400,16 @@ function Table(): React.JSX.Element {
     return () => window.removeEventListener('pagehide', flush);
   }, [write]);
 
+  /** Close the floating casino pill popover on Escape. */
+  React.useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [menuOpen]);
+
   const bringChips = async (amount: number) => {
     if (!token || !sessionId) return;
     setCageBusy(true);
@@ -395,6 +432,7 @@ function Table(): React.JSX.Element {
    * ---------------------------------------------------------------- */
 
   const seated = view === 'seated' || view === 'leaving';
+  const collapsed = seated && (chromeOverride ? chromeOverride === 'collapsed' : isCompactHeight);
   const net = seating ? chips - seating.session.buyIn : 0;
 
   return (
@@ -404,75 +442,249 @@ function Table(): React.JSX.Element {
       className="relative z-10 flex h-dvh flex-col"
     >
       {/* ---------------------------------------------------------------- *
-          The table's own bar. Thin on purpose: everything below it is the
-          game, and each game was built to own a whole viewport.
+          The table's chrome. On compact viewports (mobile landscape) it
+          auto-collapses to a tiny floating pill so the game owns 100% of
+          h-dvh; when pinned/expanded it sits as a razor-slim 34px bar.
          ---------------------------------------------------------------- */}
-      <header className="relative z-20 flex shrink-0 items-center gap-3 border-b border-white/8 bg-void-950/85 px-3 py-2 backdrop-blur-xl">
-        <Button
-          tone="ghost"
-          size="sm"
-          onClick={() => router.push('/')}
-          title="Back to the floor. Your chips stay on this table."
-        >
-          ← Floor
-        </Button>
+      {!collapsed && (
+        <header className="relative z-20 flex h-[34px] shrink-0 items-center gap-2 border-b border-white/8 bg-void-950/85 px-2.5 py-0 backdrop-blur-xl">
+          <Button
+            tone="ghost"
+            size="sm"
+            className="h-6 px-2 py-0 text-[11px]"
+            onClick={() => router.push('/')}
+            title="Back to the floor. Your chips stay on this table."
+          >
+            ← Floor
+          </Button>
 
-        {game && (
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="text-[var(--accent)]">
-              <GameArt game={game} className="h-5 w-5" />
+          {game && (
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="text-[var(--accent)]">
+                <GameArt game={game} className="h-4 w-4" />
+              </span>
+              <span className="display hidden truncate text-[11px] text-void-100 sm:block">
+                {game.title}
+              </span>
             </span>
-            <span className="display hidden truncate text-xs text-void-100 sm:block">
-              {game.title}
-            </span>
-          </span>
-        )}
+          )}
 
-        <div className="flex-1" />
+          <div className="flex-1" />
 
-        {/* The chips at *this table*, not the wallet. On this screen that is the
-            figure that matters, and it is in the game's own colour so the two
-            can never be confused. */}
-        {seated && (
-          <div className="text-right">
-            <Counter
-              value={chips}
-              format={money}
-              className="block text-base leading-tight font-bold text-[var(--accent)]"
-            />
-            <span className="figure block text-[0.62rem] text-void-400">
-              {atRisk > 0 ? `${money(atRisk)} riding · ` : ''}
+          {seated && (
+            <div className="figure flex items-center gap-1.5 text-[11px] whitespace-nowrap">
+              <Counter
+                value={chips}
+                format={money}
+                className="font-bold text-[var(--accent)]"
+              />
+              {atRisk > 0 && (
+                <span className="hidden text-void-400 md:inline">
+                  {money(atRisk)} riding
+                </span>
+              )}
               <span className={net >= 0 ? 'text-neon-lime' : 'text-neon-red'}>
                 {moneySigned(net)}
               </span>
-            </span>
-          </div>
-        )}
+            </div>
+          )}
 
-        {view === 'seated' && (
-          <>
-            <Button size="sm" tone="ghost" onClick={() => setTopUp({ open: true, suggested: 0 })}>
-              + Chips
-            </Button>
-            <Button
-              size="sm"
-              tone="primary"
-              disabled={busyAtTable}
-              title={busyAtTable ? 'The round is still live' : 'Take the chips back to the cage'}
-              onClick={leave}
+          {view === 'seated' && (
+            <>
+              <Button
+                size="sm"
+                tone="ghost"
+                className="h-6 px-2 py-0 text-[11px]"
+                onClick={() => setTopUp({ open: true, suggested: 0 })}
+              >
+                + Chips
+              </Button>
+              <Button
+                size="sm"
+                tone="primary"
+                className="h-6 px-2 py-0 text-[11px]"
+                disabled={busyAtTable}
+                title={busyAtTable ? 'The round is still live' : 'Take the chips back to the cage'}
+                onClick={leave}
+              >
+                Cash out
+              </Button>
+            </>
+          )}
+
+          {view === 'leaving' && <Tag tone="gold">settling…</Tag>}
+
+          {seated && (
+            <button
+              type="button"
+              onClick={() => {
+                setChromeOverride('collapsed');
+                setMenuOpen(false);
+              }}
+              aria-label="Hide top bar"
+              title="Hide top bar for full viewport"
+              className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-void-400 transition-colors hover:bg-white/8 hover:text-void-100 focus-visible:ring-2 focus-visible:ring-neon-cyan focus-visible:outline-none"
             >
-              Cash out
-            </Button>
-          </>
-        )}
-
-        {view === 'leaving' && <Tag tone="gold">settling up…</Tag>}
-      </header>
+              <svg
+                viewBox="0 0 10 10"
+                className="h-2.5 w-2.5 shrink-0"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden
+              >
+                <path d="M2 6.5 5 3.5 8 6.5" />
+              </svg>
+              <span className="hidden sm:inline">Hide bar</span>
+            </button>
+          )}
+        </header>
+      )}
 
       {/* ---------------------------------------------------------------- *
           The stage
          ---------------------------------------------------------------- */}
       <div className="stage relative flex-1">
+        {collapsed && (
+          <>
+            <button
+              type="button"
+              onClick={() => setMenuOpen((open) => !open)}
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+              aria-label="Casino table menu"
+              className="figure fixed top-1 left-1 z-30 inline-flex h-6 items-center gap-1.5 rounded-full bg-void-950/85 px-2 text-[11px] font-semibold text-void-100 ring-1 ring-white/15 backdrop-blur-md transition-colors hover:bg-void-900/95 focus-visible:ring-2 focus-visible:ring-neon-cyan focus-visible:outline-none"
+            >
+              <svg viewBox="0 0 16 16" className="h-3 w-3 shrink-0 text-neon-gold" fill="none" aria-hidden>
+                <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.5" />
+                <circle cx="8" cy="8" r="2.6" stroke="currentColor" strokeWidth="1.4" />
+                <path d="M8 2v2.2M8 11.8V14M2 8h2.2M11.8 8H14" stroke="currentColor" strokeWidth="1.4" />
+              </svg>
+              {view === 'leaving' ? (
+                <span className="text-neon-gold">settling…</span>
+              ) : (
+                <span className="text-[var(--accent)]">{money(chips)}</span>
+              )}
+              <svg
+                viewBox="0 0 10 10"
+                className={`h-2.5 w-2.5 shrink-0 text-void-400 transition-transform ${menuOpen ? 'rotate-180' : ''}`}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden
+              >
+                <path d="M2 3.5 5 6.5 8 3.5" />
+              </svg>
+            </button>
+
+            {menuOpen && (
+              <>
+                <div
+                  aria-hidden
+                  className="fixed inset-0 z-30"
+                  onClick={() => setMenuOpen(false)}
+                />
+                <div className="fixed top-8 left-1 z-40 w-60">
+                  <div
+                    role="menu"
+                    aria-label="Table controls"
+                    className="glass rounded-xl p-3 shadow-2xl"
+                  >
+                  {game && (
+                    <div className="mb-2.5 flex items-center gap-2 border-b border-white/8 pb-2">
+                      <span className="text-[var(--accent)]">
+                        <GameArt game={game} className="h-4 w-4" />
+                      </span>
+                      <span className="display truncate text-[11px] text-void-100">
+                        {game.title}
+                      </span>
+                    </div>
+                  )}
+
+                  <dl className="mb-3 space-y-1 text-xs">
+                    <div className="flex items-center justify-between">
+                      <dt className="text-void-400">Table chips</dt>
+                      <dd className="figure font-bold text-[var(--accent)]">{money(chips)}</dd>
+                    </div>
+                    {atRisk > 0 && (
+                      <div className="flex items-center justify-between">
+                        <dt className="text-void-400">Riding</dt>
+                        <dd className="figure text-void-200">{money(atRisk)}</dd>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between">
+                      <dt className="text-void-400">Net</dt>
+                      <dd className={`figure font-semibold ${net >= 0 ? 'text-neon-lime' : 'text-neon-red'}`}>
+                        {moneySigned(net)}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <div className="flex flex-col gap-1.5">
+                    <Button
+                      size="sm"
+                      tone="ghost"
+                      className="w-full justify-start"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        router.push('/');
+                      }}
+                    >
+                      ← Floor
+                    </Button>
+                    {view === 'seated' && (
+                      <>
+                        <Button
+                          size="sm"
+                          tone="ghost"
+                          className="w-full justify-start"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            setTopUp({ open: true, suggested: 0 });
+                          }}
+                        >
+                          + Chips
+                        </Button>
+                        <Button
+                          size="sm"
+                          tone="primary"
+                          className="w-full justify-center"
+                          disabled={busyAtTable}
+                          title={
+                            busyAtTable ? 'The round is still live' : 'Take the chips back to the cage'
+                          }
+                          onClick={() => {
+                            setMenuOpen(false);
+                            leave();
+                          }}
+                        >
+                          Cash out
+                        </Button>
+                      </>
+                    )}
+                    <Button
+                      size="sm"
+                      tone="quiet"
+                      className="w-full justify-start text-[11px]"
+                      onClick={() => {
+                        setChromeOverride('pinned');
+                        setMenuOpen(false);
+                      }}
+                    >
+                      Pin top bar
+                    </Button>
+                  </div>
+                </div>
+                </div>
+              </>
+            )}
+          </>
+        )}
+
         {game && seating && (
           /*
            * `allow-same-origin` is what lets the two windows exchange
@@ -486,7 +698,7 @@ function Table(): React.JSX.Element {
           <iframe
             ref={frame}
             title={game.title}
-            src={`${game.path}?${CASINO_FLAG}=1`}
+            src={resolveIframeSrc(game.path)}
             sandbox="allow-scripts allow-same-origin"
             allow="autoplay"
           />

@@ -16,31 +16,55 @@ export function StickmanRail() {
   const call = record && stickmanCall(record);
   const net = record?.net[table.activeSeat] ?? 0;
   return (
-    <div className="stickman flex min-w-0 items-center gap-3 rounded-lg border border-brass-500/20 px-3"
-      role="status" aria-live="polite" aria-atomic="true">
+    <div
+      className="stickman flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden px-1.5 lg:gap-2 lg:px-2.5"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+    >
       {record && call ? (
         <>
-          <svg className="shrink-0" width="48" height="22" viewBox="-24 -11 48 22"
-            role="img" aria-label={`${record.roll.d1} and ${record.roll.d2}`}>
-            <PipPair x={0} y={0} size={20} a={record.roll.d1} b={record.roll.d2}
-              face={PRINT_DIE_FACE} pip={PRINT_DIE_PIP} />
+          <svg
+            className="stickman-dice shrink-0"
+            viewBox="-22 -10 44 20"
+            role="img"
+            aria-label={`${record.roll.d1} and ${record.roll.d2}`}
+          >
+            <PipPair
+              x={0}
+              y={0}
+              size={18}
+              a={record.roll.d1}
+              b={record.roll.d2}
+              face={PRINT_DIE_FACE}
+              pip={PRINT_DIE_PIP}
+            />
           </svg>
-          <strong className="text-brass-300">{call.headline}</strong>
-          <span className="truncate text-pit-100">{call.detail}</span>
-          {call.slang && <span className="truncate text-pit-300">{call.slang}</span>}
+          <strong className="stickman-headline shrink-0 text-brass-300">{call.headline}</strong>
+          <span className="stickman-detail min-w-0 truncate text-pit-100">{call.detail}</span>
+          {call.slang ? (
+            <span className="hidden min-w-0 truncate text-pit-300 xl:inline">{call.slang}</span>
+          ) : null}
         </>
       ) : (
         <>
-          <strong className="text-brass-300">Coming out!</strong>
-          <span className="truncate">Pick a chip and tap Pass Line to play the shooter.</span>
+          <strong className="stickman-headline shrink-0 text-brass-300">Coming out!</strong>
+          <span className="stickman-detail min-w-0 truncate text-pit-300">
+            Tap Pass Line to play
+          </span>
         </>
       )}
-      <span className="tabular ml-auto shrink-0 text-pit-300">
-        Hand · {table.shooterRollCount}
+      <span className="tabular ml-auto hidden shrink-0 text-[10px] text-pit-300 sm:inline lg:text-[11px]">
+        H·{table.shooterRollCount}
       </span>
-      <strong className={cn('tabular shrink-0 border-l border-white/15 pl-3',
-        net > 0 ? 'text-win' : net < 0 ? 'text-lose' : 'text-pit-300')}>
-        {table.solo ? 'Roll' : table.activeSeat} {money(net, { sign: true })}
+      <strong
+        className={cn(
+          'tabular shrink-0 border-l border-white/15 pl-1.5 text-[10px] lg:pl-2 lg:text-[11px]',
+          net > 0 ? 'text-win' : net < 0 ? 'text-lose' : 'text-pit-300',
+        )}
+      >
+        {table.solo ? '' : `${table.activeSeat} `}
+        {money(net, { sign: true })}
       </strong>
     </div>
   );
@@ -53,14 +77,8 @@ export function BetInspector({ spot }: { spot: BetSpec | null }) {
   const chip = useGame((s) => s.chip);
   const autoBuy = useGame((s) => s.autoBuyFourTen);
   const rolling = useGame((s) => s.rolling);
-  if (!spot || rolling) {
-    return (
-      <div className="inspector idle">
-        <strong>{money(chip)} armed · {table.rules.oddsScheme} odds</strong>
-        <span>{rolling ? 'Bets closed until the dice settle' : 'Hover or focus a bet for odds and profit'}</span>
-      </div>
-    );
-  }
+  if (!spot || rolling) return null;
+
   const hop = spot.kind === 'HOP' && !spot.hop;
   const { spec, result } = wagerChip(table, hop ? easyHop : spot, chip, autoBuy);
   const held = seatBetOn(table, table.activeSeat, spec)?.amount ?? 0;
@@ -71,15 +89,25 @@ export function BetInspector({ spot }: { spot: BetSpec | null }) {
   return (
     <div className="inspector" role="status" aria-atomic="true">
       <strong>
-        {hop ? 'Hop · easy / hard' : betLabel(spec)} · {payout}{hop && ` / ${hard.payout}`}
+        {hop ? 'Hop · easy / hard' : betLabel(spec)} · {payout}
+        {hop && ` / ${hard.payout}`}
       </strong>
-      <span>Edge {percent(edge)}{hop && ` / ${percent(hard.edge)}`} · {result.ok ? (
-        <b className="text-emerald-300">
-          {held ? 'Total ' : ''}{money(total)} → up to {money(win)}
-          {hop && ` / ${money(potentialWin(hardHop, total, table.rules))}`}
-        </b>
-      ) : result.reason}</span>
-      <span className="inspector-hint">{hop ? 'Open to choose the two faces' : 'Right-click or Shift-click to take down'}</span>
+      <span className="text-pit-200">
+        Edge {percent(edge)}
+        {hop && ` / ${percent(hard.edge)}`} ·{' '}
+        {result.ok ? (
+          <b className="font-semibold text-emerald-300">
+            {held ? 'Total ' : ''}
+            {money(total)} → {money(win)}
+            {hop && ` / ${money(potentialWin(hardHop, total, table.rules))}`}
+          </b>
+        ) : (
+          <span className="text-rose-300">{result.reason}</span>
+        )}
+      </span>
+      <span className="inspector-hint">
+        {hop ? 'Open to choose faces' : 'Right/Shift-click removes'}
+      </span>
     </div>
   );
 }

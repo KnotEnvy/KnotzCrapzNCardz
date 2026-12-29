@@ -17,8 +17,17 @@
 
 import * as React from 'react';
 import { linkToFloor } from '@/lib/casino/link';
+import { onCasinoFloor } from '@/lib/casino/mode';
 
 export function FloorLink(): null {
-  React.useEffect(() => linkToFloor(), []);
+  React.useEffect(() => {
+    const onFloor = onCasinoFloor();
+    if (onFloor) document.documentElement.classList.add('in-casino-frame');
+    const dispose = linkToFloor();
+    return () => {
+      dispose();
+      if (onFloor) document.documentElement.classList.remove('in-casino-frame');
+    };
+  }, []);
   return null;
 }

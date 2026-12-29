@@ -52,6 +52,7 @@ const targets = [
   { app: 'TableGames/craps', files: ['protocol.ts', 'client.ts', 'mode.ts', 'mode.test.ts'] },
   { app: 'TableGames/blackjack', files: ['protocol.ts', 'client.ts', 'mode.ts', 'mode.test.ts'] },
   { app: 'TableGames/three-card-poker', files: ['protocol.ts', 'client.ts', 'mode.ts', 'mode.test.ts'] },
+  { app: 'TableGames/roulette', files: ['protocol.ts', 'client.ts', 'mode.ts', 'mode.test.ts'] },
   { app: 'SlotsGames/DragonsShrine', files: ['protocol.ts', 'client.ts', 'mode.ts', 'mode.test.ts'] },
 ];
 

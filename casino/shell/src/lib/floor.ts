@@ -28,6 +28,7 @@
 import { create } from 'zustand';
 import {
   FloorError,
+  STATIC_FLOOR,
   feedUrl,
   floor,
   type GameManifest,
@@ -38,6 +39,7 @@ import {
   type TickerEntry,
   type Wallet,
 } from './api';
+import { renameLocalPlayer, resetLocalWallet } from './localFloor';
 
 /**
  * Where the token lives.
@@ -100,6 +102,8 @@ export interface FloorState {
   claimAccount: (handle: string, password: string) => Promise<void>;
   signIn: (handle: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
+  renameLocal: (handle: string) => Promise<void>;
+  resetLocal: () => Promise<void>;
   /** Apply a wallet the API just returned. The authoritative path. */
   applyWallet: (wallet: Wallet) => void;
   dismissProblem: () => void;
@@ -147,6 +151,10 @@ export const useFloor = create<FloorState>()((set, get) => {
 
   const connect = (token: string | null) => {
     if (typeof window === 'undefined') return;
+    if (STATIC_FLOOR) {
+      set({ live: true, status: 'ready' });
+      return;
+    }
     if (socket) {
       socket.onclose = null;
       socket.close();
@@ -369,6 +377,31 @@ export const useFloor = create<FloorState>()((set, get) => {
       }
       booting = null;
       await get().boot();
+    },
+
+    renameLocal: async (handle) => {
+      const identity = renameLocalPlayer(handle);
+      writeToken(identity.token);
+      set({ token: identity.token, player: identity.player, wallet: identity.wallet });
+      await get().refresh();
+    },
+
+    resetLocal: async () => {
+      const identity = resetLocalWallet();
+      writeToken(identity.token);
+      set({
+        token: identity.token,
+        player: identity.player,
+        wallet: identity.wallet,
+        total: identity.wallet.balance + identity.wallet.chips,
+        openTables: [],
+        ledger: [],
+        ticker: [],
+        compReadyAt: null,
+        problem: null,
+      });
+      await get().refresh();
+      await get().loadLedger();
     },
 
     applyWallet: (wallet) =>

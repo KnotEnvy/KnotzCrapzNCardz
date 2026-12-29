@@ -7,7 +7,7 @@
 #   docker compose down              stop them
 #
 # The casino answers on http://localhost:8090 — that is the one to open, and
-# every game is inside it except roulette, which is not on the floor yet.
+# all five games are inside it sharing one bankroll.
 #
 # The five games also still answer on their own addresses, as standalone apps
 # with their own bankrolls: craps on http://localhost:8080, Dragon's Shrine on
@@ -32,7 +32,7 @@
 # included file resolve against that file's own directory, so each build
 # context stays as that file wrote it and keeps working from either end. The
 # casino's is the one exception worth knowing about: its context is `..`,
-# because that image builds the shell and all four games.
+# because that image builds the shell and all five games.
 #
 # The other half of the fix is `name`, below, which is repeated in all six
 # files. A compose project is named for the directory it was started from

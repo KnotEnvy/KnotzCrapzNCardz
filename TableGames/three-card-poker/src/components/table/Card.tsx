@@ -23,9 +23,11 @@ import { cn } from '@/components/ui/primitives';
 import type { Card as CardModel } from '@/lib/engine/types';
 import { cardLabel, rankLabel, SUIT_GLYPH } from '@/lib/engine/types';
 
+const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? '';
+
 /** Where the art for a card lives. The deck is named by rank number and suit. */
 export function cardArtUrl(card: CardModel): string {
-  return `/cards/${card.rank}_of_${card.suit}.png`;
+  return `${BASE}/cards/${card.rank}_of_${card.suit}.png`;
 }
 
 export interface PlayingCardProps {

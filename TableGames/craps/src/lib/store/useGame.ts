@@ -87,12 +87,11 @@ export interface Toast {
 }
 
 /**
- * On a wide screen the stats panel earns its place beside the felt. On a
- * smaller one it would squeeze the table below readable, so it starts closed
- * and opens as a drawer. A returning player's own choice overrides this.
+ * Stats start closed so the felt gets the whole viewport on first paint across
+ * phone, tablet, and desktop. Players toggle them anytime with Stats or H; a
+ * returning player's persisted choice overrides this.
  */
-const WIDE_ENOUGH_FOR_HUD = 1280;
-const hudDefault = typeof window === 'undefined' || window.innerWidth >= WIDE_ENOUGH_FOR_HUD;
+const hudDefault = false;
 
 /** The dice RNG lives outside the store: it is a stream, not a value. */
 let rng: Rng = createRng(randomSeed());

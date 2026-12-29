@@ -35,6 +35,8 @@ const nextConfig: NextConfig = {
   // Unset outside the casino; see above.
   basePath,
 
+  env: { NEXT_PUBLIC_BASE_PATH: basePath ?? '' },
+
   // Each route becomes `<route>/index.html`, so a file server resolves a bare
   // `/` and any future route without needing rewrite rules.
   trailingSlash: true,

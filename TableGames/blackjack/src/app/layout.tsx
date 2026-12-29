@@ -17,15 +17,17 @@ const inter = Inter({
   display: 'swap',
 });
 
+const base = process.env.CASINO_BASE_PATH?.replace(/\/$/, '') ?? '';
+
 export const metadata: Metadata = {
   title: 'Knotz Blackjack 21',
   description:
     'A full blackjack table: every rule set, every side bet, splits and doubles and surrender, with a basic-strategy trainer and a card counter built in.',
   applicationName: 'Knotz Blackjack 21',
-  manifest: '/manifest.webmanifest',
+  manifest: `${base}/manifest.webmanifest`,
   icons: {
-    icon: '/icons/icon-192.png',
-    apple: '/icons/apple-touch-icon.png',
+    icon: `${base}/icons/icon-192.png`,
+    apple: `${base}/icons/apple-touch-icon.png`,
   },
   // Added to the home screen on an iPhone, this is what makes it open without
   // Safari's chrome around it. iOS ignores the manifest for all of this and

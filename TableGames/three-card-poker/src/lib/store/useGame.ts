@@ -702,9 +702,18 @@ export const useGame = create<GameStore>()(
        * `lastBets` is a Map and JSON has no Maps, so it is deliberately not
        * persisted rather than silently coming back as `{}`.
        */
-      partialize: (s) => ({ table: s.table, prefs: s.prefs, bot: s.bot }),
+      partialize: (s) => ({
+        table: s.table,
+        prefs: { ...s.prefs, panelOpen: undefined },
+        bot: s.bot,
+      }),
       merge: (persisted, current) => {
-        const merged = { ...current, ...(persisted as Partial<GameStore>) };
+        const p = persisted as Partial<GameStore> | undefined;
+        const merged = {
+          ...current,
+          ...p,
+          prefs: { ...current.prefs, ...p?.prefs, panelOpen: current.prefs.panelOpen },
+        };
         // A round in flight when the tab closed cannot be resumed honestly:
         // its timers are gone. `abandonRound` returns what is owed, and knows
         // not to return it twice for a round already paid.

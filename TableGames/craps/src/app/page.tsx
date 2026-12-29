@@ -2,11 +2,11 @@
 
 import { AnimatePresence, motion } from 'motion/react';
 import * as React from 'react';
-import { ActionBar, ChipRack, RollButton, SeatBar } from '@/components/Controls';
+import { BottomRail, SeatPills } from '@/components/Controls';
 import { HopDialog, NewSessionDialog, SettingsDialog } from '@/components/Dialogs';
 import { BetInspector, QuickHelp, StickmanRail } from '@/components/TableGuide';
 import { VIEW, anchorFor } from '@/components/table/layout';
-import type { Bet, BetLocation } from '@/lib/engine/types';
+import type { Bet, BetLocation, SeatId } from '@/lib/engine/types';
 import type { BetSpec } from '@/lib/engine/table';
 import { StartScreen } from '@/components/Setup';
 import { StrategyWorkshop } from '@/components/strategy/Workshop';
@@ -28,10 +28,12 @@ import {
   setSoundEnabled,
   setAmbienceEnabled,
   sevenOut,
+  uiClick,
 } from '@/lib/audio';
+import { onCasinoFloor } from '@/lib/casino/mode';
 import { atRisk } from '@/lib/engine/table';
 import { DENOMS } from '@/components/table/Chip';
-import { useGame } from '@/lib/store/useGame';
+import { allStrategies, useGame } from '@/lib/store/useGame';
 
 /*
  * The beats of a roll, in seconds after it settles.
@@ -283,6 +285,16 @@ export default function Page() {
     else chipDrop(stack, 0, pan);
   }, [table, strategyMemory, undoCount]);
 
+  /* Escape closes the narrow stats drawer when no modal is open. */
+  React.useEffect(() => {
+    if (!narrow || !drawer || modalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) setDrawer(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [narrow, drawer, modalOpen]);
+
   /* Keyboard: the shortcuts a regular would want. */
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -329,7 +341,7 @@ export default function Page() {
       <TopBar
         onHelp={() => setHelpOpen(true)}
         onSettings={() => setSettingsOpen(true)}
-        onStrategies={() => openStrategy(null)}
+        onStrategies={openStrategy}
         onNew={() => {
           setNewSessionKey((k) => k + 1);
           setNewOpen(true);
@@ -340,19 +352,19 @@ export default function Page() {
 
       <main
         className={cn(
-          'table-floor grid min-h-0 flex-1 gap-3 p-3 pt-0',
-          hudOpen ? 'xl:grid-cols-[minmax(0,1fr)_360px]' : 'grid-cols-1',
+          'table-floor grid min-h-0 flex-1',
+          hudOpen ? 'xl:grid-cols-[minmax(0,1fr)_352px]' : 'grid-cols-1',
         )}
       >
         <div className="play-area">
-          <SeatBar onOpenStrategy={openStrategy} />
-
-          <StickmanRail />
           <div className="felt-stage relative min-h-0">
             <div className="absolute inset-0">
               <Felt onInspect={setSpot} onOpenHop={() => setHopOpen(true)} />
             </div>
             <DiceStage />
+            <div className="pointer-events-none absolute inset-x-0 top-1 z-30 flex justify-center">
+              <BetInspector spot={spot} />
+            </div>
             <div className="table-notice pointer-events-none absolute inset-x-0 z-30 flex justify-center">
               {rolling ? (
                 <span className="rounded-full bg-black/60 px-3 py-1 text-[11px] tracking-widest text-brass-300 uppercase backdrop-blur">
@@ -364,30 +376,49 @@ export default function Page() {
             </div>
           </div>
 
-          <div className="rack-row">
-            <ChipRack />
-            <BetInspector spot={spot} />
-            <RollButton />
-          </div>
-          <ActionBar onOpenHop={() => setHopOpen(true)} />
+          <BottomRail
+            onOpenHop={() => setHopOpen(true)}
+            onOpenStrategy={openStrategy}
+          />
         </div>
 
-        {/* Wide: a column beside the felt. Narrower: a drawer over it, so the
-            stats stay reachable without shrinking the table to nothing. */}
+        {/* Wide: a column beside the felt. Narrower: a slide-over drawer with
+            backdrop dismissal and an explicit close button, docked flush below
+            the slim header so the table stays full-bleed on load. */}
         {hudOpen ? (
-          <aside
-            className={cn(
-              'thin-scroll min-h-0 overflow-y-auto',
-              // Starts below the header so the button that closes it again is
-              // never underneath it.
-              'max-xl:fixed max-xl:top-14 max-xl:bottom-0 max-xl:right-0 max-xl:z-40 max-xl:w-[368px]',
-              'max-xl:border-l max-xl:border-white/10 max-xl:bg-pit-950/95 max-xl:p-3',
-              'max-xl:shadow-[0_0_60px_rgba(0,0,0,0.7)] max-xl:backdrop-blur',
-            )}
-            aria-label="Session statistics"
-          >
-            <Hud />
-          </aside>
+          <>
+            {narrow ? (
+              <div
+                className="hud-drawer-narrow fixed inset-x-0 bottom-0 z-30 bg-black/50 backdrop-blur-[1px] xl:hidden"
+                onClick={() => setDrawer(false)}
+                aria-hidden
+              />
+            ) : null}
+            <aside
+              className={cn(
+                'thin-scroll min-h-0 overflow-y-auto',
+                'max-xl:hud-drawer-narrow max-xl:fixed max-xl:right-0 max-xl:bottom-0 max-xl:z-40 max-xl:w-[min(360px,calc(100vw-24px))]',
+                'max-xl:border-l max-xl:border-white/10 max-xl:bg-pit-950/96 max-xl:p-2.5',
+                'max-xl:shadow-[0_0_60px_rgba(0,0,0,0.75)] max-xl:backdrop-blur',
+              )}
+              aria-label="Session statistics"
+            >
+              {narrow ? (
+                <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-1.5">
+                  <span className="stat-label text-brass-300">Session stats</span>
+                  <button
+                    type="button"
+                    onClick={() => setDrawer(false)}
+                    aria-label="Close statistics"
+                    className="flex h-6 w-6 items-center justify-center rounded border border-white/10 bg-pit-850 text-sm leading-none text-pit-200 hover:bg-pit-700 hover:text-white"
+                  >
+                    ×
+                  </button>
+                </div>
+              ) : null}
+              <Hud />
+            </aside>
+          </>
         ) : null}
       </main>
 
@@ -414,7 +445,7 @@ export default function Page() {
 }
 
 /* ------------------------------------------------------------------ *
- * Top bar
+ * Unified ultra-slim top header
  * ------------------------------------------------------------------ */
 
 function TopBar({
@@ -427,68 +458,301 @@ function TopBar({
 }: {
   onHelp: () => void;
   onSettings: () => void;
-  onStrategies: () => void;
+  onStrategies: (id?: string | null) => void;
   onNew: () => void;
   hudOpen: boolean;
   onToggleHud: () => void;
 }) {
+  const [menuOpen, setMenuOpen] = React.useState(false);
+  const menuRef = React.useRef<HTMLDivElement>(null);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+
   const table = useGame((s) => s.table);
   const onPoint = table.point !== null;
   const sound = useGame((s) => s.soundOn);
   const toggleSound = useGame((s) => s.toggleSound);
   const ambience = useGame((s) => s.ambienceOn);
   const toggleAmbience = useGame((s) => s.toggleAmbience);
+  const seatStrategy = useGame((s) => s.seatStrategy);
+  const customStrategies = useGame((s) => s.customStrategies);
+  const library = allStrategies(customStrategies);
+  const inCasino = onCasinoFloor();
+
+  const seatIds: SeatId[] = table.solo ? ['A'] : ['A', 'B'];
+  const seatSummaries = seatIds.map((id) => {
+    const assigned = seatStrategy[id];
+    const strategy = library.find((x) => x.id === assigned.strategyId) ?? null;
+    return { id, seatName: table.seats[id].name, assigned, strategy };
+  });
+  const anyStrategy = seatSummaries.some((s) => s.strategy !== null);
+  const anyAuto = seatSummaries.some((s) => s.strategy !== null && s.assigned.auto);
+
+  React.useEffect(() => {
+    if (!menuOpen) return;
+    const onPointer = (e: PointerEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setMenuOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, [menuOpen]);
 
   return (
-    <header className="topbar flex shrink-0 items-center gap-4 px-3 py-2">
-      <h1 className="flex items-baseline gap-2">
+    <header className={cn('topbar relative z-30 flex shrink-0 items-center', inCasino && 'in-casino-frame')}>
+      <h1 className="topbar-brand shrink-0">
         <span
-          className="text-lg font-bold tracking-[0.22em] text-brass-400 uppercase"
+          className="text-xs font-bold tracking-[0.16em] text-brass-400 uppercase xl:text-base xl:tracking-[0.2em]"
           style={{ fontFamily: 'var(--font-display)' }}
         >
-          Knotz Craps
+          <span className="xl:hidden">Craps</span>
+          <span className="hidden xl:inline">Knotz Craps</span>
         </span>
       </h1>
 
-      <div className="flex min-w-0 items-center gap-2.5">
-        <span
-          className={cn(
-            'shrink-0 rounded-md px-2.5 py-1 text-[11px] font-bold tracking-widest uppercase',
-            onPoint ? 'bg-emerald-500/15 text-emerald-300' : 'bg-brass-500/15 text-brass-300',
-          )}
-        >
-          {onPoint ? `Point ${table.point}` : 'Come out'}
-        </span>
-        <span className="hidden truncate text-[11px] text-pit-300 lg:block">
-          {table.stats.rolls} {table.stats.rolls === 1 ? 'roll' : 'rolls'}
-          {table.solo ? '' : ` · ${table.seats[table.shooter].name} shooting`}
-        </span>
-      </div>
+      <span
+        className={cn(
+          'shrink-0 rounded border px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase leading-none lg:px-2 lg:py-1 lg:text-[10px]',
+          onPoint
+            ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-300'
+            : 'border-brass-500/35 bg-brass-500/15 text-brass-300',
+        )}
+      >
+        {onPoint ? `PT ${table.point}` : 'Come out'}
+      </span>
 
-      <div className="top-actions ml-auto flex shrink-0 items-center gap-2">
-        <Button size="sm" aria-pressed={sound} onClick={toggleSound}
+      <SeatPills onOpenStrategy={(id) => onStrategies(id)} />
+
+      <StickmanRail />
+
+      <div className="top-actions flex shrink-0 items-center gap-1 lg:gap-1.5">
+        <Button
+          size="sm"
+          aria-pressed={sound}
+          onClick={toggleSound}
           title={sound ? 'Mute table sound' : 'Unmute table sound'}
-          aria-label={sound ? 'Mute table sound' : 'Unmute table sound'}>
-          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden stroke="currentColor" fill="none" strokeWidth="2">
+          aria-label={sound ? 'Mute table sound' : 'Unmute table sound'}
+          className="px-1.5"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden stroke="currentColor" fill="none" strokeWidth="2">
             <path d="M3 9h4l5-4v14l-5-4H3z" />
             <path d={sound ? 'M15 8q4 4 0 8m3-11q7 7 0 14' : 'M16 9l6 6m0-6-6 6'} />
           </svg>
         </Button>
-        <Button size="sm" disabled={!sound} onClick={toggleAmbience} aria-pressed={ambience}
-          title="Toggle background room tone">Ambience</Button>
-        <Button size="sm" onClick={onHelp} title="Odds, procedure and shortcuts (?)" aria-label="Quick help">?</Button>
-        <Button size="sm" variant="ghost" onClick={onToggleHud}>
-          {hudOpen ? 'Hide stats' : 'Show stats'}
+
+        <Button
+          size="sm"
+          variant={hudOpen ? 'secondary' : 'ghost'}
+          aria-pressed={hudOpen}
+          onClick={onToggleHud}
+          title={hudOpen ? 'Hide statistics (H)' : 'Show statistics (H)'}
+        >
+          Stats
         </Button>
-        <Button size="sm" onClick={onStrategies} title="Assign a system to a seat, or build your own">
-          Strategies
+
+        <Button
+          size="sm"
+          onClick={onHelp}
+          title="Odds, procedure and shortcuts (?)"
+          aria-label="Quick help"
+          className="px-1.5"
+        >
+          ?
         </Button>
-        <Button size="sm" onClick={onSettings}>
-          House rules
+
+        <Button
+          size="sm"
+          onClick={() => onStrategies(null)}
+          className="desktop-strategies-btn relative gap-1.5"
+          title="Assign a system to a seat, or build your own"
+        >
+          <span>Strategies</span>
+          {anyStrategy ? (
+            <span
+              className={cn(
+                'h-1.5 w-1.5 rounded-full',
+                anyAuto ? 'bg-emerald-400' : 'bg-brass-400',
+              )}
+              aria-hidden
+            />
+          ) : null}
         </Button>
-        <Button size="sm" onClick={onNew}>
-          New session
-        </Button>
+
+        <div ref={menuRef} className="relative shrink-0">
+          <Button
+            ref={triggerRef}
+            size="sm"
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            onClick={() => {
+              setMenuOpen((open) => !open);
+              uiClick();
+            }}
+            className={cn(
+              'gap-1',
+              menuOpen && 'border-brass-500/60 bg-[#342d1c] text-brass-200',
+            )}
+            title="Table menu: strategies, house rules, ambience, new session"
+          >
+            <span>Menu</span>
+            {anyStrategy ? (
+              <span
+                className={cn(
+                  'h-1.5 w-1.5 rounded-full',
+                  anyAuto ? 'bg-emerald-400' : 'bg-brass-400',
+                )}
+                aria-hidden
+              />
+            ) : null}
+            <svg
+              viewBox="0 0 10 10"
+              className={cn('h-2.5 w-2.5 shrink-0 opacity-75 transition-transform', menuOpen && 'rotate-180')}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden
+            >
+              <path d="M2 3.5 5 6.5 8 3.5" />
+            </svg>
+          </Button>
+
+          <AnimatePresence>
+            {menuOpen ? (
+              <motion.div
+                role="menu"
+                aria-label="Table menu"
+                initial={{ opacity: 0, y: -4, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                transition={{ duration: 0.12 }}
+                className="thin-scroll absolute top-full right-0 z-50 mt-1 max-h-[calc(100dvh-44px)] w-64 overflow-y-auto rounded-xl border border-brass-500/35 bg-pit-950/96 p-1.5 shadow-[0_12px_40px_rgba(0,0,0,0.85)] backdrop-blur-md"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onStrategies(null);
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium text-pit-100 hover:bg-white/10"
+                >
+                  <span className="flex items-center gap-2">
+                    <span>Strategies</span>
+                    {anyStrategy ? (
+                      <span
+                        className={cn(
+                          'h-2 w-2 rounded-full',
+                          anyAuto ? 'bg-emerald-400' : 'bg-brass-400',
+                        )}
+                        aria-hidden
+                      />
+                    ) : null}
+                  </span>
+                  <span className="text-[10px] text-pit-400">Workshop</span>
+                </button>
+
+                <div className="mb-1 space-y-0.5 border-b border-white/10 px-2 pb-1.5">
+                  {seatSummaries.map(({ id, seatName, assigned, strategy }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onStrategies(strategy?.id ?? null);
+                      }}
+                      className="flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left text-[10px] hover:bg-white/5"
+                    >
+                      <span className="min-w-0 truncate text-pit-300">
+                        {table.solo ? 'Strategy' : `${seatName}`}
+                        {' · '}
+                        <span className={strategy ? 'text-brass-300' : 'text-pit-400'}>
+                          {strategy ? strategy.name : 'By hand'}
+                        </span>
+                      </span>
+                      {strategy ? (
+                        <span
+                          className={cn(
+                            'shrink-0 rounded-sm px-1 py-px text-[8px] font-bold tracking-wider',
+                            assigned.auto
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-white/10 text-pit-300',
+                          )}
+                        >
+                          {assigned.auto ? 'AUTO' : 'CALL'}
+                        </span>
+                      ) : null}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onSettings();
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium text-pit-100 hover:bg-white/10"
+                >
+                  <span>House rules</span>
+                  <span className="text-[10px] text-pit-400">{table.rules.oddsScheme} odds</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={ambience && sound}
+                  disabled={!sound}
+                  onClick={() => {
+                    toggleAmbience();
+                    uiClick();
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium text-pit-100 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <span>Ambience</span>
+                  <span
+                    className={cn(
+                      'rounded px-1.5 py-0.5 text-[9px] font-bold uppercase',
+                      ambience && sound
+                        ? 'bg-brass-500/25 text-brass-300'
+                        : 'bg-white/10 text-pit-400',
+                    )}
+                  >
+                    {!sound ? 'Muted' : ambience ? 'On' : 'Off'}
+                  </span>
+                </button>
+
+                <div className="my-1 border-t border-white/10" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onNew();
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium text-pit-100 hover:bg-white/10"
+                >
+                  <span>New session</span>
+                  <span className="text-[10px] text-pit-400">{table.stats.rolls}r</span>
+                </button>
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
+        </div>
       </div>
     </header>
   );

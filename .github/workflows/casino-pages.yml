@@ -1,0 +1,113 @@
+# Publishes the whole 5-game Knotz Casino PWA to GitHub Pages.
+#
+# All five games (Craps, Dragon's Shrine, Blackjack 21, Three Card Poker,
+# Roulette) and the casino shell are static exports. On GitHub Pages there is
+# no backend server, so the shell builds with `NEXT_PUBLIC_STATIC_FLOOR=1`
+# (client-side free-play localStorage wallet shared across every table) and
+# `CASINO_BASE_PATH=/<repo>`, while each game builds with
+# `CASINO_BASE_PATH=/<repo>/games/<slug>`.
+
+name: Deploy Knotz Casino PWA to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'casino/**'
+      - 'TableGames/**'
+      - 'SlotsGames/**'
+      - '.github/workflows/casino-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time. A newer push waits for the one in flight rather than
+# cancelling it, so a deploy is never left half-published.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable pnpm
+        run: corepack enable
+
+      - name: Verify protocol sync across all 6 apps
+        run: node casino/tools/sync-protocol.mjs --check
+
+      - name: Install, test, and lint all apps
+        run: |
+          for app in \
+            casino/shell \
+            TableGames/craps \
+            TableGames/blackjack \
+            TableGames/three-card-poker \
+            TableGames/roulette \
+            SlotsGames/DragonsShrine; do
+            echo "=== Testing & linting $app ==="
+            (cd "$app" && pnpm install --frozen-lockfile && pnpm test && pnpm run lint)
+          done
+
+      - name: Build whole 5-game static PWA casino
+        run: |
+          node casino/tools/build-casino.mjs \
+            --static-floor \
+            --base-path="/${{ github.event.repository.name }}" \
+            --out=casino/dist-pages
+
+      - name: Typecheck all apps after Next typegen
+        run: |
+          for app in \
+            casino/shell \
+            TableGames/craps \
+            TableGames/blackjack \
+            TableGames/three-card-poker \
+            TableGames/roulette \
+            SlotsGames/DragonsShrine; do
+            echo "=== Typechecking $app ==="
+            (cd "$app" && pnpm run typecheck)
+          done
+
+      - name: Verify Pages staging output
+        run: |
+          test -f casino/dist-pages/.nojekyll
+          test -f casino/dist-pages/index.html
+          test -f casino/dist-pages/play/index.html
+          test -f casino/dist-pages/manifest.webmanifest
+          test -f casino/dist-pages/sw.js
+          test -f casino/dist-pages/icons/icon-192.png
+          test -f casino/dist-pages/icons/icon-512.png
+          test -f casino/dist-pages/icons/icon-maskable-512.png
+          test -f casino/dist-pages/icons/apple-touch-icon.png
+          for slug in craps blackjack three-card-poker roulette dragons-shrine; do
+            test -f "casino/dist-pages/games/$slug/index.html"
+          done
+
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: casino/dist-pages
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

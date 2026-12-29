@@ -217,7 +217,7 @@ export function SetupForm({
     onChange({ ...value, [key]: v });
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5 sm:space-y-5">
       <section>
         <h3 className="stat-label mb-2">Who is playing</h3>
         <Segmented<'solo' | 'pair'>
@@ -371,24 +371,24 @@ export function StartScreen() {
   );
 
   return (
-    <div className="thin-scroll h-full overflow-y-auto">
-      <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-6 p-6">
+    <div className="thin-scroll h-full max-h-[100dvh] overflow-y-auto">
+      <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center gap-3 p-3 sm:gap-5 sm:p-5">
         <header className="text-center">
           <h1
-            className="text-4xl font-bold tracking-[0.3em] text-brass-400 uppercase sm:text-5xl"
+            className="text-2xl font-bold tracking-[0.24em] text-brass-400 uppercase sm:text-4xl [@media(max-height:540px)]:text-xl"
             style={{ fontFamily: 'var(--font-display)' }}
           >
             Knotz Craps
           </h1>
-          <p className="mt-2 text-xs tracking-[0.2em] text-pit-400 uppercase">
+          <p className="mt-1 text-[10px] tracking-[0.18em] text-pit-400 uppercase sm:mt-2 sm:text-xs">
             Real dice · True odds · Your table, your rules
           </p>
         </header>
 
-        <div className="panel p-5">
+        <div className="panel p-3.5 sm:p-5">
           <SetupForm value={cfg} onChange={setCfg} />
 
-          <div className="mt-6 flex flex-col items-center gap-2">
+          <div className="mt-4 flex flex-col items-center gap-2 sm:mt-6">
             <Button
               variant="primary"
               size="lg"

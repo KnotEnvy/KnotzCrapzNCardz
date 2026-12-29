@@ -942,10 +942,19 @@ export const useGame = create<GameStore>()(
        * persisted rather than silently coming back as `{}` and breaking the
        * re-bet button.
        */
-      partialize: (s) => ({ table: s.table, prefs: s.prefs, bot: s.bot }),
+      partialize: (s) => ({
+        table: s.table,
+        prefs: { ...s.prefs, panelOpen: undefined },
+        bot: s.bot,
+      }),
       /** A persisted table can come back mid-round; see `abandonRound`. */
       merge: (persisted, current) => {
-        const merged = { ...current, ...(persisted as Partial<GameStore>) };
+        const p = persisted as Partial<GameStore> | undefined;
+        const merged = {
+          ...current,
+          ...p,
+          prefs: { ...current.prefs, ...p?.prefs, panelOpen: current.prefs.panelOpen },
+        };
         /*
          * A round in flight when the tab closed is abandoned rather than
          * resumed — the driver's timers are gone and the money is half

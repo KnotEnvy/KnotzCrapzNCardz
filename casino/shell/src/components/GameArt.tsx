@@ -112,6 +112,26 @@ function ThreeCard({ className }: MarkProps): React.JSX.Element {
   );
 }
 
+/** A roulette wheel: outer bowl, fret dividers, turret cross, and resting ball. */
+function Roulette({ className }: MarkProps): React.JSX.Element {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden>
+      <g stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+        <circle cx="32" cy="32" r="24" />
+        <circle cx="32" cy="32" r="16.5" opacity="0.72" />
+        <circle cx="32" cy="32" r="5.5" opacity="0.9" />
+        {/* Eight pocket dividers and the four-arm turret. */}
+        <path
+          d="M32 15.5v6M32 42.5v6M15.5 32h6M42.5 32h6M20.3 20.3l4.2 4.2M39.5 39.5l4.2 4.2M43.7 20.3l-4.2 4.2M24.5 39.5l-4.2 4.2"
+          opacity="0.6"
+        />
+        <path d="M27.8 32h8.4M32 27.8v8.4" strokeWidth="1.8" />
+      </g>
+      <circle cx="44.5" cy="18.5" r="2.6" fill="currentColor" />
+    </svg>
+  );
+}
+
 /** A reel window with a coiled dragon over it. */
 function Reels({ className }: MarkProps): React.JSX.Element {
   return (
@@ -177,6 +197,8 @@ export function GameArt({
       return <Blackjack className={className} />;
     case 'three-card-poker':
       return <ThreeCard className={className} />;
+    case 'roulette':
+      return <Roulette className={className} />;
     case 'dragons-shrine':
       return <Reels className={className} />;
     default:

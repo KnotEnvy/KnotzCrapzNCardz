@@ -11,8 +11,13 @@ import type { NextConfig } from 'next';
  * server actions, ISR, next/image optimisation — will fail the build rather
  * than silently not work. That is the intended trade.
  */
+const basePath = process.env.CASINO_BASE_PATH?.replace(/\/$/, '') || undefined;
+
 const nextConfig: NextConfig = {
   output: 'export',
+
+  // Unset outside the casino; see TableGames/craps/next.config.ts.
+  basePath,
 
   // Each route becomes `<route>/index.html`, so a file server resolves a bare
   // `/` and any future route without needing rewrite rules.

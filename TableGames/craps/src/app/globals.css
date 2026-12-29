@@ -347,132 +347,298 @@ body {
   }
 }
 
-/* A fixed track for each control keeps the shooting lane stable on hover. */
+/* ------------------------------------------------------------------ *
+ * Single-header + single-bottom-rail table chrome
+ *
+ * Designed so the felt owns 75-85%+ of viewport area on landscape phones and
+ * fills desktop edge-to-edge until the player opens Stats.
+ * ------------------------------------------------------------------ */
+
+:root {
+  --header-h: 32px;
+  --bottom-h: 40px;
+}
+
+@media (min-width: 1024px) and (min-height: 541px) {
+  :root {
+    --header-h: 42px;
+    --bottom-h: 52px;
+  }
+}
+
+@media (max-height: 540px) {
+  :root {
+    --header-h: 30px;
+    --bottom-h: 38px;
+  }
+}
+
 .topbar {
+  height: var(--header-h);
   white-space: nowrap;
+  gap: 6px;
+  padding: 0 6px;
+  background: linear-gradient(180deg, #1b1f26 0%, #101318 100%);
+  border-bottom: 1px solid rgb(255 255 255 / 0.08);
 }
+
+@media (min-width: 1024px) and (min-height: 541px) {
+  .topbar {
+    gap: 10px;
+    padding: 0 10px;
+  }
+}
+
+/* Reserve the top-left floating pill lane when framed inside the casino shell
+   on compact/landscape heights so Knotz · $1,000 never overlaps game chrome. */
+@media (max-height: 639px) {
+  .topbar.in-casino-frame {
+    padding-left: 104px;
+  }
+  .topbar.in-casino-frame .topbar-brand {
+    display: none;
+  }
+}
+
 .top-actions button {
-  height: 32px;
+  height: 24px;
+  padding-inline: 7px;
+  font-size: 10px;
 }
-.top-actions [aria-pressed='true'],
-.action-bar .undo:enabled,
-.action-bar .odds-switch[aria-pressed='true'] {
+
+@media (min-width: 1024px) and (min-height: 541px) {
+  .top-actions button {
+    height: 30px;
+    padding-inline: 9px;
+    font-size: 11px;
+  }
+}
+
+.top-actions [aria-pressed='true'] {
   border-color: #ad913f80;
   color: var(--color-brass-300);
   background: #342d1c;
 }
+
+.desktop-strategies-btn {
+  display: none;
+}
+
+@media (min-width: 1280px) and (min-height: 541px) {
+  .desktop-strategies-btn {
+    display: inline-flex;
+  }
+}
+
+.table-floor {
+  padding: 2px 4px;
+  gap: 3px;
+}
+
+@media (min-width: 1024px) and (min-height: 541px) {
+  .table-floor {
+    padding: 4px 8px 6px;
+    gap: 6px;
+  }
+}
+
 .play-area {
   position: relative;
   display: grid;
   min-height: 0;
   min-width: 0;
-  grid-template-rows: auto 36px minmax(0, 1fr) 62px auto;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  grid-template-rows: minmax(0, 1fr) var(--bottom-h);
+  gap: 3px;
 }
-.seat-card {
-  padding-block: 6px;
+
+@media (min-width: 1024px) and (min-height: 541px) {
+  .play-area {
+    gap: 6px;
+  }
 }
-.seat-info {
-  display: grid;
-  align-items: center;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 12px;
-}
-.seat-info > :nth-child(3) {
-  grid-column: 2;
-  text-align: right;
-  color: var(--color-pit-300);
-}
-.seat-strategy {
-  grid-area: 2 / 1;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-}
-.seat-strategy > span {
-  min-width: 0;
-  color: var(--color-pit-300);
-}
+
 .stickman {
-  background: linear-gradient(105deg, #2d2516, #16191e 60%, #1b2027);
-  font-size: 13px;
+  font-size: 10px;
   white-space: nowrap;
+  height: calc(var(--header-h) - 6px);
+  border-radius: 6px;
+  border: 1px solid rgb(212 175 55 / 0.16);
+  background: linear-gradient(105deg, #2a2315, #14171d 62%, #191e25);
 }
-.stickman > strong:first-of-type {
-  font: 600 16px var(--font-display);
-  letter-spacing: .035em;
+
+.stickman-dice {
+  width: 36px;
+  height: 16px;
 }
+
+.stickman-headline {
+  font: 600 12px var(--font-display);
+  letter-spacing: 0.03em;
+}
+
+@media (min-width: 1024px) and (min-height: 541px) {
+  .stickman {
+    font-size: 12px;
+  }
+  .stickman-dice {
+    width: 44px;
+    height: 20px;
+  }
+  .stickman-headline {
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 640px) {
+  .stickman-detail {
+    display: none;
+  }
+}
+
 .felt-stage {
   container-type: size;
 }
+
 .table-notice {
   /* The SVG meets its box on either axis. End on the Pass band (y ≈ 652
      of 760), leaving the apron at y = 708 free even during toast entry. */
   bottom: calc(50% - min(36cqh, 17cqw));
 }
-.rack-row {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  justify-content: space-between;
-}
-.roll-button {
-  width: clamp(152px, 14vw, 224px);
-}
+
+/* Zero-height-cost floating pill docked at top-center of felt-stage */
 .inspector {
-  flex: 1;
-  min-width: 0;
-  padding: 5px 8px;
-  border-radius: 9px;
-  border: 1px solid #e2bd503d;
-  background: #1b1c1c;
-  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 12px);
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid rgb(226 189 80 / 0.45);
+  background: rgb(11 13 16 / 0.9);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.65);
+  backdrop-filter: blur(6px);
+  font-size: 10px;
   line-height: 16px;
-  text-align: center;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+
 .inspector strong {
   color: var(--color-brass-300);
-  display: block;
 }
-.inspector-hint,
-.inspector.idle span {
-  display: block;
-  color: var(--color-pit-300);
-  font-size: 10px;
+
+.inspector-hint {
+  display: none;
+  color: var(--color-pit-400);
+  border-left: 1px solid rgb(255 255 255 / 0.12);
+  padding-left: 8px;
 }
-.inspector.idle {
-  border-color: transparent;
-  background: transparent;
+
+@media (min-width: 1024px) and (min-height: 541px) {
+  .inspector {
+    padding: 3px 12px;
+    font-size: 11px;
+    line-height: 18px;
+  }
+  .inspector-hint {
+    display: inline;
+  }
 }
-.action-bar {
-  display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
-  gap: 6px;
+
+/* Single razor-slim bottom rail */
+.bottom-rail {
+  height: var(--bottom-h);
 }
-.action-bar:has(.odds-switch) {
-  grid-template-columns: repeat(10, minmax(0, 1fr));
+
+.chip-rack {
+  height: var(--bottom-h);
+  gap: 3px;
+  padding: 0 5px;
 }
-.number-mode, .odds-switch, .action-bar .undo {
-  grid-column: span 2;
-}
-.number-mode > div {
-  display: flex;
-  height: 100%;
-}
-.number-mode button {
-  flex: 1;
-}
-.action-bar button {
-  padding: 0 3px;
-  white-space: nowrap;
-  font-size: clamp(10px, .84vw, 12px);
-}
-.action-bar > button {
+
+.chip-rack-btn {
+  width: 34px;
   height: 34px;
 }
+
+.chip-rack-btn svg {
+  width: 34px;
+  height: 34px;
+}
+
+@media (min-width: 1024px) and (min-height: 541px) {
+  .chip-rack {
+    gap: 5px;
+    padding: 0 8px;
+  }
+  .chip-rack-btn {
+    width: 42px;
+    height: 42px;
+  }
+  .chip-rack-btn svg {
+    width: 42px;
+    height: 42px;
+  }
+}
+
+.bottom-btn,
+.fast-btn,
+.roll-button {
+  height: calc(var(--bottom-h) - 4px);
+}
+
+.bottom-btn {
+  font-size: 11px;
+}
+
+.desktop-quick-call {
+  display: none;
+}
+
+@media (min-width: 1200px) and (min-height: 620px) {
+  .desktop-quick-call {
+    display: inline-flex;
+  }
+}
+
+.fast-btn {
+  width: 42px;
+}
+
+.roll-button {
+  min-width: 84px;
+  padding-inline: 14px;
+  font-size: 13px;
+}
+
+.roll-label-wide {
+  display: none;
+}
+
+@media (min-width: 1024px) and (min-height: 541px) {
+  .fast-btn {
+    width: 46px;
+  }
+  .roll-button {
+    min-width: 156px;
+    max-width: 224px;
+    padding-inline: 16px;
+    font-size: 14px;
+  }
+  .roll-label-compact {
+    display: none;
+  }
+  .roll-label-wide {
+    display: inline;
+  }
+}
+
+/* Narrow-screen Stats drawer docks flush underneath the slim header */
+.hud-drawer-narrow {
+  top: var(--header-h);
+}
+
 .hit:focus-visible {
   stroke: #ffecac;
   fill: #ffdc7021;
@@ -484,77 +650,6 @@ body {
 }
 @keyframes bonus-pulse {
   50% { stroke: #fff8d3; filter: drop-shadow(0 0 5px #ffc334); }
-}
-@media (max-width: 1000px), (min-width: 1280px) and (max-width: 1350px) {
-  .rack-row { gap: 6px; }
-  .rack-row .rail { gap: 4px; padding: 7px; }
-  .rack-row .rail svg { width: 40px; height: 40px; }
-  .roll-button { width: 148px; padding-inline: 8px; font-size: 13px; }
-  .action-bar { gap: 4px; }
-  .action-bar button { font-size: 10px; letter-spacing: 0; }
-}
-@media (max-width: 1050px), (max-height: 540px) {
-  .topbar { gap: 8px; padding: 4px 8px; }
-  .topbar h1 span { font-size: 15px; letter-spacing: .12em; }
-  .top-actions { gap: 4px; }
-  .top-actions button { padding-inline: 8px; font-size: 10px; }
-  .stickman { font-size: 12px; gap: 8px; }
-  .seat-card { gap: 6px; }
-}
-@media (orientation: landscape) and (max-height: 540px) {
-  .table-floor { padding: 0 7px 5px; gap: 6px; }
-  .play-area {
-    --actions-width: clamp(190px, 24vw, 236px);
-    --seat-height: 32px;
-    --call-height: 28px;
-    --row-gap: 5px;
-    --column-gap: 8px;
-    grid-template-columns: minmax(0, 1fr) var(--actions-width);
-    grid-template-rows: var(--seat-height) var(--call-height) minmax(0, 1fr) 42px;
-    gap: var(--row-gap) var(--column-gap);
-  }
-  .action-bar, .action-bar:has(.odds-switch) {
-    grid-column: 2;
-    grid-row: 1 / -1;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-auto-rows: minmax(0, 1fr);
-    gap: 4px;
-  }
-  .action-bar > button { height: 100%; }
-  .action-bar .undo { grid-column: auto; }
-  .action-bar > :last-child { grid-column: span 2; }
-  .seat-row { gap: 6px; }
-  .seat-card { padding: 2px 7px; border-radius: 6px; }
-  .seat-card > span:first-child { height: 18px; width: 4px; }
-  .seat-info { display: flex; gap: 6px; }
-  .seat-info > :first-child { flex: 1; min-width: 0; }
-  .seat-info > :nth-child(2) { font-size: 14px; }
-  .seat-info > :nth-child(3) { font-size: 9px; }
-  .seat-info .seat-strategy { display: none; }
-  .stickman { font-size: 11px; gap: 7px; padding-inline: 7px; }
-  .stickman > strong:first-of-type { font-size: 13px; }
-  .rack-row .rail { padding: 3px 6px; gap: 6px; }
-  .rack-row .rail svg { width: 36px; height: 36px; }
-  .roll-controls button { height: 39px; }
-  .inspector.idle { display: none; }
-  .inspector:not(.idle) {
-    /* The inspector lives inside the rack, so grid lines on the parent
-       play area don't position it. Cover only the stickman strip. */
-    position: absolute;
-    top: calc(var(--seat-height) + var(--row-gap));
-    left: 0;
-    right: calc(var(--actions-width) + var(--column-gap));
-    height: var(--call-height);
-    z-index: 1;
-    pointer-events: none;
-    display: flex;
-    align-items: center;
-    justify-content: space-evenly;
-    gap: 4px;
-    white-space: nowrap;
-    font-size: 10px;
-  }
-  .inspector-hint { display: none; }
 }
 
 /* Precision dice have a far tighter bevel than the small printed symbols. */

@@ -907,7 +907,7 @@ async fn the_catalog_is_what_the_shell_needs_to_draw_a_tile() {
     let (status, body) = floor.send("GET", "/api/v1/games", None, None).await;
     assert_eq!(status, StatusCode::OK);
     let games = body["games"].as_array().expect("games");
-    assert_eq!(games.len(), 4);
+    assert_eq!(games.len(), 5);
 
     for game in games {
         for key in [
@@ -1062,7 +1062,7 @@ async fn health_says_what_is_on_the_floor() {
     let (status, body) = floor.send("GET", "/api/v1/health", None, None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["ok"], json!(true));
-    assert_eq!(cents(&body, &["games"]), 4);
+    assert_eq!(cents(&body, &["games"]), 5);
 }
 
 /* ------------------------------------------------------------------ *
@@ -1074,9 +1074,15 @@ async fn one_bankroll_carries_across_every_game_on_the_floor() {
     let floor = floor("crawl").await;
     let token = floor.guest().await;
 
-    // Sit down at all four, a quarter of the stake at each.
+    // Sit down at all five, a fifth of the stake at each.
     let mut tables = Vec::new();
-    for game in ["craps", "blackjack", "three-card-poker", "dragons-shrine"] {
+    for game in [
+        "craps",
+        "blackjack",
+        "three-card-poker",
+        "roulette",
+        "dragons-shrine",
+    ] {
         let (status, seating) = floor
             .post(
                 "/api/v1/sessions",
@@ -1089,17 +1095,17 @@ async fn one_bankroll_carries_across_every_game_on_the_floor() {
     }
 
     let (_, me) = floor.get("/api/v1/me", &token).await;
-    assert_eq!(cents(&me, &["wallet", "balance"]), STAKE - 400_000);
-    assert_eq!(cents(&me, &["wallet", "chips"]), 400_000);
+    assert_eq!(cents(&me, &["wallet", "balance"]), STAKE - 500_000);
+    assert_eq!(cents(&me, &["wallet", "chips"]), 500_000);
     assert_eq!(
         cents(&me, &["total"]),
         STAKE,
         "the bankroll changed by sitting down"
     );
-    assert_eq!(me["openTables"].as_array().expect("tables").len(), 4);
+    assert_eq!(me["openTables"].as_array().expect("tables").len(), 5);
 
-    // Two win, two lose, by different amounts.
-    let outcomes = [140_000i64, 60_000, 175_000, 0];
+    // Three win, two lose, by different amounts.
+    let outcomes = [140_000i64, 60_000, 175_000, 115_000, 0];
     for (session, chips) in tables.iter().zip(outcomes) {
         floor
             .post(
@@ -1113,7 +1119,7 @@ async fn one_bankroll_carries_across_every_game_on_the_floor() {
     let expected_chips: i64 = outcomes.iter().sum();
     let (_, me) = floor.get("/api/v1/me", &token).await;
     assert_eq!(cents(&me, &["wallet", "chips"]), expected_chips);
-    assert_eq!(cents(&me, &["total"]), STAKE - 400_000 + expected_chips);
+    assert_eq!(cents(&me, &["total"]), STAKE - 500_000 + expected_chips);
 
     // Cash out everywhere. The wallet ends up with exactly what the tables held.
     for session in &tables {
@@ -1130,15 +1136,15 @@ async fn one_bankroll_carries_across_every_game_on_the_floor() {
     let (_, me) = floor.get("/api/v1/me", &token).await;
     assert_eq!(
         cents(&me, &["wallet", "balance"]),
-        STAKE - 400_000 + expected_chips
+        STAKE - 500_000 + expected_chips
     );
     assert_eq!(cents(&me, &["wallet", "chips"]), 0);
     assert_eq!(me["openTables"].as_array().expect("tables").len(), 0);
-    assert_eq!(cents(&me, &["wallet", "lifetimeWagered"]), 400_000);
+    assert_eq!(cents(&me, &["wallet", "lifetimeWagered"]), 500_000);
 
-    // Nine ledger rows: one stake, four buy-ins, four cash-outs.
+    // Eleven ledger rows: one stake, five buy-ins, five cash-outs.
     let (_, ledger) = floor.get("/api/v1/me/ledger", &token).await;
-    assert_eq!(ledger["entries"].as_array().expect("entries").len(), 9);
+    assert_eq!(ledger["entries"].as_array().expect("entries").len(), 11);
 
     floor.assert_balanced(&token).await;
 }

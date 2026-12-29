@@ -16,11 +16,11 @@ the rest, including how to run it without Docker.
 
 ## The casino
 
-One wallet, four tables. Sitting down at a game buys chips out of the wallet;
+One wallet, five tables. Sitting down at a game buys chips out of the wallet;
 standing up takes them back to the cage; and the chips stay on the table if you
 close the tab, so nothing is lost by walking away mid-hand. See
 [`casino/README.md`](casino/README.md) for the money model, the API, and what it
-takes to plug a fifth game in — which is a manifest row, a build line, and about
+takes to plug another game in — which is a manifest row, a build line, and about
 two hundred lines that wire one game's store to the protocol. No engine changes.
 
 The floor is [a Rust binary](casino/server): the wallet, an append-only ledger,
@@ -41,7 +41,7 @@ the counts they passed with before.
 | [Dragon's Shrine](SlotsGames/DragonsShrine) | `SlotsGames/DragonsShrine` | Playable — 5×4 video slot, free spins, hold-and-win, four jackpots |
 | [Blackjack 21](TableGames/blackjack) | `TableGames/blackjack` | Playable — three seats, every rule set, six side bets, strategy trainer and card counter |
 | [Three Card Poker](TableGames/three-card-poker) | `TableGames/three-card-poker` | Playable — Ante and Play, Pair Plus, Ante Bonus, 6 Card Bonus; every paytable priced exactly, and a trainer that knows what each fold costs |
-| [Roulette](TableGames/roulette) | `TableGames/roulette` | Playable — double, single and triple zero, la partage, en prison and surrender, the racetrack, a 3D wheel whose ball really rolls to the RNG's number, every bet priced exactly. Standalone for now: not on the casino floor yet |
+| [Roulette](TableGames/roulette) | `TableGames/roulette` | Playable — double, single and triple zero, la partage, en prison and surrender, the racetrack, a 3D wheel whose ball really rolls to the RNG's number, every bet priced exactly |
 
 Blackjack and Three Card Poker both deal from the shared
 [`cardArt/`](cardArt) deck at the root.
@@ -103,9 +103,8 @@ docker compose logs -f
 docker compose down
 ```
 
-**Open <http://localhost:8090>.** That is the casino, and every game but
-roulette is inside it, sharing one bankroll. Roulette is newer than the floor and
-has not been wired to it yet; until it is, it plays standalone on :8084.
+**Open <http://localhost:8090>.** That is the casino, and all five games are
+inside it, sharing one bankroll.
 
 The standalone containers are still there and still independent — craps on
 :8080, Dragon's Shrine on :8081, blackjack on :8082, three card poker on :8083,

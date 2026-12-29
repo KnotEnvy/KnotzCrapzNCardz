@@ -3,6 +3,7 @@ import { Inter, Oswald } from 'next/font/google';
 import './globals.css';
 import '@/styles/felt.css';
 import '@/styles/fx.css';
+import { FloorLink } from '@/components/FloorLink';
 
 /** Oswald is the closest widely available face to screen-printed layout type. */
 const oswald = Oswald({
@@ -18,15 +19,17 @@ const inter = Inter({
   display: 'swap',
 });
 
+const base = process.env.CASINO_BASE_PATH?.replace(/\/$/, '') ?? '';
+
 export const metadata: Metadata = {
   title: 'Knotz Roulette',
   description:
     'Roulette as the Strip deals it: double zero, single zero and triple zero wheels, la partage, en prison and surrender, every bet priced exactly, and a ball that really rolls.',
   applicationName: 'Knotz Roulette',
-  manifest: '/manifest.webmanifest',
+  manifest: `${base}/manifest.webmanifest`,
   icons: {
-    icon: '/icons/icon-192.png',
-    apple: '/icons/apple-touch-icon.png',
+    icon: `${base}/icons/icon-192.png`,
+    apple: `${base}/icons/apple-touch-icon.png`,
   },
   // Added to the home screen on an iPhone, this is what makes it open without
   // Safari's chrome around it. iOS ignores the manifest for all of this and
@@ -105,6 +108,9 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
           </p>
         </div>
         {children}
+        {/* Draws nothing. On the casino floor this is what puts the house
+            wallet behind the table; opened on its own, it is inert. */}
+        <FloorLink />
       </body>
     </html>
   );

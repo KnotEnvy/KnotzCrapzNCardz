@@ -29,15 +29,17 @@ const inter = Inter({
   display: 'swap',
 });
 
+const base = process.env.CASINO_BASE_PATH?.replace(/\/$/, '') ?? '';
+
 export const metadata: Metadata = {
   title: "Dragon's Shrine",
   description:
     'A five-reel video slot with free spins, a hold-and-win link, four jackpots and a dragon that does not sit still.',
   applicationName: "Dragon's Shrine",
-  manifest: '/manifest.webmanifest',
+  manifest: `${base}/manifest.webmanifest`,
   icons: {
-    icon: '/icons/icon-192.png',
-    apple: '/icons/apple-touch-icon.png',
+    icon: `${base}/icons/icon-192.png`,
+    apple: `${base}/icons/apple-touch-icon.png`,
   },
   // Added to the home screen on an iPhone, this is what makes it open without
   // Safari's chrome around it. iOS ignores the manifest for all of this and

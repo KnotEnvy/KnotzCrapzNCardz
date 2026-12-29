@@ -1005,3 +1005,13 @@ body {
     animation: none;
   }
 }
+
+/* Leave clean room for the casino shell's collapsed top-left pill on short viewports. */
+@media (max-height: 639px) {
+  .in-casino-frame .app-header {
+    padding-left: 102px;
+  }
+  .in-casino-frame .app-header h1 {
+    display: none;
+  }
+}
